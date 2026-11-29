@@ -20,6 +20,7 @@
        <button id="library-tab" role="tab" aria-selected="false" aria-controls="library-view" class="tab" tabindex="-1">Chord library</button>
        <button id="scales-tab" role="tab" aria-selected="false" aria-controls="scale-view" class="tab" tabindex="-1">Scale library</button>
        <button id="key-tab" role="tab" aria-selected="false" aria-controls="key-view" class="tab" tabindex="-1">Key finder</button>
+       <button id="tuner-tab" role="tab" aria-selected="false" aria-controls="tuner-view" class="tab" tabindex="-1">Tuner</button>
       </div>
       <span id="state" class="state">MIC OFF</span>
      </div>
@@ -67,6 +68,29 @@
       <div id="key-error" class="error hidden" role="alert"></div>
       <p id="key-device-help" class="key-help muted hidden">In desktop Chrome or Edge, choose the music tab and turn on tab audio. For a desktop music player, choose the entire screen and turn on system audio if offered. Chordroom uses only the audio. You can switch to the music tab while listening.</p>
       <p id="key-help" class="key-help muted">Play a section with several notes or chords. The finder estimates major and minor keys. Choose a longer listening time if the key is unclear. The estimate follows the recent music until you stop.</p>
+     </div>
+     <div id="tuner-view" role="tabpanel" aria-labelledby="tuner-tab" class="hidden">
+      <div class="tuner-stage">
+       <h2>Guitar tuner</h2>
+       <p id="tuner-note" class="key-name">—</p>
+       <p id="tuner-frequency" class="tuner-reading">Waiting for a note</p>
+       <div id="tuner-meter" class="tuner-meter" aria-hidden="true">
+        <div class="tuner-track"><span class="tuner-center"></span><span id="tuner-needle" class="tuner-needle hidden"></span></div>
+        <div class="tuner-ticks"><span>Flat</span><span>In tune</span><span>Sharp</span></div>
+       </div>
+       <p id="tuner-status" class="tuner-status" role="status">Start tuning, then pluck one open string.</p>
+      </div>
+      <div class="transport tuner-transport">
+       <button id="tuner-start" class="primary" type="button">Start tuning</button>
+       <label>Tune to
+        <select id="tuner-target">
+         <option value="auto">Auto · nearest string</option>
+         <option value="chromatic">Chromatic · nearest note</option>
+        </select>
+       </label>
+      </div>
+      <div id="tuner-error" class="error hidden" role="alert"></div>
+      <p class="key-help muted">Let one string ring. If the tuner picks the wrong target, select the string you’re tuning. Change your open-string pitches in <strong>Your setup</strong>. Reference pitch is A = 440 Hz.</p>
      </div>
     </section>
     <section class="notes-panel panel"><div class="section-head"><h2>Inside the chord</h2><span id="note-count">Waiting for sound</span></div><div id="notes" class="note-list"><span class="empty-copy">Detected pitches will appear here.</span></div><div class="chroma" id="chroma" aria-label="Pitch class strengths"></div><div class="alternatives-head"><h3>Other possibilities</h3><span>Same sound, another reading</span></div><div id="alternatives" class="alternatives"><p class="empty-copy">Alternative chord names will appear as you play.</p></div></section>

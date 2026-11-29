@@ -1,10 +1,14 @@
-import {Detector, KeyTracker} from './engine.js?v=CHORDROOM_RELEASE';
+import {Detector, KeyTracker, detectTunerPitch} from './engine.js?v=CHORDROOM_RELEASE';
 const detector=new Detector();
 let keySession;
 let keyTracker;
 let nextKeyEstimate;
 self.onmessage=({data})=>{
  try {
+  if (data.tuner) {
+   self.postMessage({id:data.id, tunerPitch:detectTunerPitch(data.samples, data.gate)});
+   return;
+  }
   if (data.keyTime === undefined) {
    self.postMessage({id:data.id,...detector.analyze(data.samples,data.gate)});
    return;

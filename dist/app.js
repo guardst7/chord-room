@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,KEY_FRAME_STRIDE} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -17,6 +17,7 @@ let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenN
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
 let captureInput=null;
+let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -42,7 +43,7 @@ for(const definition of SCALES){if(!scaleGroups.has(definition.family)){const gr
 $('coverage').textContent=`${TEMPLATES.length} chord templates · 12 roots`;
 $('template-count').textContent=String(TEMPLATES.length);
 function showError(message){
- const error=$(tab==='key'?'key-error':'error');
+ const error=$({key:'key-error',tuner:'tuner-error'}[tab]??'error');
  error.textContent=message;
  error.classList.toggle('hidden',!message);
 }
@@ -53,6 +54,7 @@ function showMode(){
  $('state').className='state '+(listening?'live':mode==='demo'?'demo':'');
  $('start').replaceChildren(make('span','mic-icon',listening?'■':'◉'),document.createTextNode(listening?'Stop listening':'Start listening'));
  $('key-start').textContent=listening&&tab==='key'?'Stop listening':'Start listening';
+ $('tuner-start').textContent=listening&&tab==='tuner'?'Stop tuning':'Start tuning';
  $('demo').textContent=mode==='demo'?'Stop demo':'Try a demo';
  $('source-label').textContent=listening?'LISTENING TO YOUR MICROPHONE':mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
 }
@@ -71,9 +73,94 @@ function sendFrame(samples){
   message.keyTime=frame*1024/12000;
   message.keyTargetSeconds=Number($('key-duration').value);
  }
+ if(tab==='tuner')message.tuner=true;
  if(busy||mode==='off')return;
  busy=true;
  worker.postMessage(message,[samples.buffer]);
+}
+
+function setTunerStatus(message){
+ const status=$('tuner-status');
+ if(status.textContent!==message)status.textContent=message;
+}
+
+function renderTuner(){
+ const needle=$('tuner-needle');
+ $('tuner-meter').classList.remove('in-tune');
+ if(tunerPitch===null){
+  $('tuner-note').textContent='—';
+  $('tuner-frequency').textContent='Waiting for a note';
+  needle.classList.add('hidden');
+  return;
+ }
+
+ const selected=$('tuner-target').value;
+ const detected=noteName(Math.round(tunerPitch),flats,true);
+ let target=Math.round(tunerPitch);
+ if(selected==='auto'){
+  target=tuning.reduce((nearest,note)=>Math.abs(tunerPitch-note)<Math.abs(tunerPitch-nearest)?note:nearest);
+ }else if(selected!=='chromatic'){
+  target=tuning[Number(selected)];
+ }
+ const cents=Math.round((tunerPitch-target)*100);
+ const targetName=noteName(target,flats,true);
+ $('tuner-note').textContent=detected;
+ const measured=frequency(tunerPitch).toFixed(1)+' Hz';
+ if(selected!=='chromatic'&&Math.abs(cents)>(selected==='auto'?150:250)){
+  $('tuner-frequency').textContent=measured;
+  needle.classList.add('hidden');
+  setTunerStatus(selected==='auto'
+   ? 'Select the string you’re tuning, then pluck it again.'
+   : `Check the string. You played ${detected}. The target is ${targetName}.`);
+  return;
+ }
+
+ const deviation=(cents>0?'+':'')+cents+' cents';
+ $('tuner-frequency').textContent=`${measured} · ${deviation} · Target ${targetName}`;
+ needle.style.left=(50+Math.min(50,Math.max(-50,cents)))+'%';
+ needle.classList.remove('hidden');
+ const inTune=Math.abs(cents)<=4;
+ $('tuner-meter').classList.toggle('in-tune',inTune);
+ setTunerStatus(inTune?`${targetName} is in tune.`:cents<0?`Tune up toward ${targetName}.`:`Tune down toward ${targetName}.`);
+}
+
+function resetTuner(message){
+ tunerPitch=null;
+ tunerCandidate=null;
+ tunerQuietFrames=0;
+ renderTuner();
+ setTunerStatus(message);
+}
+
+function updateTuner(hz){
+ if(!hz){
+  tunerCandidate=null;
+  if(++tunerQuietFrames===6)resetTuner('Pluck one open string and let it ring.');
+  return;
+ }
+ tunerQuietFrames=0;
+ const midi=69+12*Math.log2(hz/440);
+ if(tunerPitch!==null&&Math.abs(midi-tunerPitch)<.35){
+  tunerPitch=tunerPitch*.6+midi*.4;
+  tunerCandidate=null;
+ }else{
+  // Wait for two consistent readings before switching notes.
+  if(tunerCandidate===null||Math.abs(midi-tunerCandidate)>.25){
+   tunerCandidate=midi;
+   return;
+  }
+  tunerPitch=(midi+tunerCandidate)/2;
+  tunerCandidate=null;
+ }
+ renderTuner();
+}
+
+function populateTunerTargets(){
+ const control=$('tuner-target');
+ const selected=control.value;
+ const strings=tuning.map((note,index)=>new Option(`String ${6-index} · ${noteName(note,flats,true)}`,String(index)));
+ control.replaceChildren(new Option('Auto · nearest string','auto'),new Option('Chromatic · nearest note','chromatic'),...strings);
+ control.value=selected||'auto';
 }
 
 function keyName({root,mode}){return noteName(root,flats)+' '+mode;}
@@ -137,6 +224,7 @@ worker.onmessage=({data})=>{
  if(data.id!==generation)return;busy=false;if(mode==='off')return;
  if(data.error){stop();showError(data.error);return;}
  if(tab==='key'){updateKeyReading(data);return;}
+ if(tab==='tuner'){updateTuner(data.tunerPitch);return;}
  const {db,peak,notes,chroma,candidates,tonality}=data;
  lastLevel=Math.max(0,Math.min(1,(db+70)/65));$('level-label').textContent=`${Math.round(db)} dBFS${peak>.98?' · clipping':''}`;$('meter-fill').style.width=`${lastLevel*100}%`;
  $('meter-fill').style.background=peak>.98?'var(--orange)':'var(--accent)';
@@ -175,6 +263,8 @@ async function stop(message=tab==='key'?'Listening stopped. Start listening when
   showKeyStatus(keyCandidates.length?'Last estimate':'Key estimate',message);
   $('key-level').textContent='No input';
   $('key-meter-fill').style.width='0';
+ }else if(tab==='tuner'){
+  resetTuner(message);
  }else{
   resetReading(message);
   $('level-label').textContent='No input';
@@ -213,6 +303,7 @@ async function startListening(){
  if(starting){await stop('Audio input request canceled.');return;}
  if(mode==='live'){await stop();return;}
  const findingKey=tab==='key';
+ const findingPitch=tab==='tuner';
  const input=findingKey?$('key-input').value:'microphone';
  const sharingDevice=input==='device';
  showError('');
@@ -229,6 +320,9 @@ async function startListening(){
   renderKeyResult();
   $('key-start').textContent='Cancel request';
   showKeyStatus('Key estimate',permissionMessage);
+ }else if(findingPitch){
+  resetTuner(permissionMessage);
+  $('tuner-start').textContent='Cancel request';
  }else{
   $('start').textContent='Cancel microphone request';
   $('status').textContent=permissionMessage;
@@ -282,6 +376,7 @@ async function startListening(){
    const music=sharingDevice?'Play music from the source you shared.':'Play music near your microphone.';
    showKeyStatus('Key estimate',music+' The first estimate needs a few seconds.');
   }
+  else if(findingPitch)resetTuner('Pluck one open string and let it ring.');
   else resetReading('Play a chord and let it ring briefly.');
  }catch(error){
   if(request===generation){
@@ -422,7 +517,7 @@ async function playScalePreview(){
  }catch(error){stopScalePreview();$('scale-audio-status').textContent='Scale preview could not start. Check your audio output and try again.';}
  finally{button.disabled=false;}
 }
-const tabs=['listen','library','scales','key'];
+const tabs=['listen','library','scales','key','tuner'];
 function setTab(next){
  if(next===tab)return;
  if(mode!=='off'||starting)stop('Listening stopped when you switched tabs.');
@@ -439,11 +534,16 @@ function setTab(next){
  const workspace=document.querySelector('.workspace');
  workspace.classList.toggle('scales-mode',next==='scales');
  workspace.classList.toggle('key-mode',next==='key');
+ workspace.classList.toggle('tuner-mode',next==='tuner');
  showMode();
  if(next==='listen')resetReading('Start listening, then play a chord into your microphone.');
  if(next==='library')library();
  if(next==='scales')renderScale();
  if(next==='key')renderKeyResult();
+ if(next==='tuner'){
+  populateTunerTargets();
+  resetTuner('Start tuning, then pluck one open string.');
+ }
 }
 for(const id of tabs){
  const button=$(id+'-tab');
@@ -462,6 +562,8 @@ $('library-root').onchange=library;$('library-quality').onchange=library;
 $('library-play').onclick=playChordPreview;
 $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
 $('start').onclick=startListening;$('key-start').onclick=startListening;$('demo').onclick=demo;
+$('tuner-start').onclick=startListening;
+$('tuner-target').onchange=renderTuner;
 $('key-input').onchange=()=>{
  if(tab!=='key')return;
  const prompt=$('key-input').value==='device'
@@ -480,16 +582,29 @@ $('response').onchange=()=>{pending='';streak=0;};
 $('spelling').onchange=()=>{
  flats=$('spelling').value==='flat';const names=flats?FLAT:SHARP;
  for(let i=0;i<12;i++){$('chroma').children[i].lastChild.textContent=names[i];$('library-root').options[i].text=names[i];}
- if(tab==='library')library();else if(tab==='scales')renderScale();else if(tab==='key')renderKeyResult();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
+ if(tab==='tuner'){populateTunerTargets();renderTuner();}
+ else if(tab==='library')library();else if(tab==='scales')renderScale();else if(tab==='key')renderKeyResult();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
 };
 $('gate').oninput=()=>{$('gate-value').textContent=$('gate').value.replace('-','−')+' dB';};
+function applyTuning(pitches){
+ tuning=pitches;
+ diagramKey='';
+ if(tab==='library')library();
+ else if(tab==='scales')renderScale();
+ else if(tab==='tuner'){populateTunerTargets();renderTuner();}
+ else drawDiagram(active);
+}
 function customTuning(){
  const parts=$('custom-tuning').value.trim().split(/[\s,]+/),pitches=parts.map(p=>{const m=/^([A-Ga-g])([#b♯♭]?)([1-6])$/.exec(p);if(!m)return NaN;return ({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()])+(m[2]==='#'||m[2]==='♯'?1:m[2]==='b'||m[2]==='♭'?-1:0)+(Number(m[3])+1)*12;});
  const valid=pitches.length===6&&pitches.every(n=>Number.isFinite(n)&&n>=28&&n<=88);
  $('custom-error').textContent=valid?'Tuning applied.':'Enter six pitches, for example E2 A2 D3 G3 B3 E4.';
- if(valid){tuning=pitches;diagramKey='';if(tab==='library')library();else if(tab==='scales')renderScale();else drawDiagram(active);}
+ if(valid)applyTuning(pitches);
 }
-$('tuning').onchange=()=>{const custom=$('tuning').value==='custom';$('custom-tuning-row').classList.toggle('hidden',!custom);if(custom)customTuning();else{tuning=$('tuning').value.split(',').map(Number);if(tab==='library')library();else if(tab==='scales')renderScale();else drawDiagram(active);}};
+$('tuning').onchange=()=>{
+ const value=$('tuning').value,custom=value==='custom';
+ $('custom-tuning-row').classList.toggle('hidden',!custom);
+ if(custom)customTuning();else applyTuning(value.split(',').map(Number));
+};
 $('custom-tuning').oninput=customTuning;
 $('clear').onclick=()=>{history=[];lastSeenName='';save();renderHistory();};
 $('export').onclick=()=>{

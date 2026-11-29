@@ -42,6 +42,76 @@ export const noteName=(midi,flats=false,octave=false)=>(flats?FLAT:SHARP)[((midi
 export const frequency=m=>440*2**((m-69)/12);
 export const chordName=(chord,flats=false)=>noteName(chord.root,flats)+chord.suffix+(chord.bass!=null&&chord.bass!==chord.root?'/'+noteName(chord.bass,flats):'');
 
+function interpolatePeriod(lag, left, center, right) {
+ const curvature = left - 2 * center + right;
+ const offset = curvature > 0 ? Math.min(.5, Math.max(-.5, (left - right) / (2 * curvature))) : 0;
+ return lag + offset;
+}
+
+// YIN's normalized difference identifies the first strong repetition.
+// https://doi.org/10.1121/1.1458024
+export function detectTunerPitch(samples, gate = -56, rate = 12000) {
+ const minLag = Math.floor(rate / 1450);
+ const maxLag = Math.ceil(rate / 36);
+ const length = Math.min(2400, samples.length - maxLag - 1);
+ if (length < maxLag * 2) return null;
+ const start = samples.length - length - maxLag - 1;
+
+ let sum = 0;
+ let energy = 0;
+ for (let i = start; i < samples.length; i++) {
+  sum += samples[i];
+  energy += samples[i] ** 2;
+ }
+ const count = samples.length - start;
+ if (energy / count - (sum / count) ** 2 < 10 ** (gate / 10)) return null;
+
+ const differenceAt = lag => {
+  let sum = 0;
+  for (let i = start; i < start + length; i++) {
+   const delta = samples[i] - samples[i + lag];
+   sum += delta * delta;
+  }
+  return sum;
+ };
+ const differences = new Float64Array(maxLag + 2);
+ const normalized = new Float64Array(maxLag + 2);
+ normalized[0] = 1;
+ let total = 0;
+ for (let lag = 1; lag <= maxLag + 1; lag++) {
+  const difference = differenceAt(lag);
+  differences[lag] = difference;
+  total += difference;
+  normalized[lag] = total ? difference * lag / total : 1;
+  const middle = lag - 1;
+  if (middle < minLag || normalized[middle] >= .16 ||
+      normalized[middle] > normalized[middle - 1] || normalized[middle] > normalized[lag]) continue;
+
+  let period = interpolatePeriod(middle, differences[middle - 1], differences[middle], difference);
+  // A longer span reduces the effect of sample rounding on high notes.
+  const cycles = Math.ceil((rate / 130) / period);
+  if (cycles > 1) {
+   const expected = Math.round(cycles * period);
+   const radius = Math.min(Math.floor(period * .4), Math.ceil(cycles * .5) + 1);
+   let bestLag = expected;
+   let bestDifference = differenceAt(expected);
+   for (let candidate = expected - radius; candidate <= expected + radius; candidate++) {
+    const value = differenceAt(candidate);
+    if (value < bestDifference) {
+     bestLag = candidate;
+     bestDifference = value;
+    }
+   }
+   if (Math.abs(bestLag - expected) < radius) {
+    period = interpolatePeriod(bestLag, differenceAt(bestLag - 1), bestDifference, differenceAt(bestLag + 1)) / cycles;
+   }
+  }
+  const hz = rate / period;
+  return hz >= 36 && hz <= 1450 ? hz : null;
+ }
+ return null;
+}
+
 export function rankChords(chroma,bass=null){
  const total=chroma.reduce((a,b)=>a+b,0), max=Math.max(...chroma);
  if(total<1e-8)return [];
