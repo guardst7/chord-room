@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,KEY_FRAME_STRIDE} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -15,6 +15,7 @@ const tuningDefault=[40,45,50,55,59,64];
 let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,selectedLibraryChord=null,previewGeneration=0,scaleContext=null,scaleSource=null,scaleGeneration=0,selectedScale=null;
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
+let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -39,10 +40,15 @@ const scaleGroups=new Map();
 for(const definition of SCALES){if(!scaleGroups.has(definition.family)){const group=document.createElement('optgroup');group.label=definition.family;$('scale-kind').append(group);scaleGroups.set(definition.family,group);}scaleGroups.get(definition.family).append(new Option(definition.name,definition.id));}
 $('coverage').textContent=`${TEMPLATES.length} chord templates · 12 roots`;
 $('template-count').textContent=String(TEMPLATES.length);
-function showError(message){$('error').textContent=message;$('error').classList.toggle('hidden',!message);}
+function showError(message){
+ const error=$(tab==='key'?'key-error':'error');
+ error.textContent=message;
+ error.classList.toggle('hidden',!message);
+}
 function showMode(){
  $('state').textContent=mode==='mic'?'LISTENING':mode==='demo'?'DEMO AUDIO':'MIC OFF';$('state').className='state '+(mode==='mic'?'live':mode==='demo'?'demo':'');
  $('start').replaceChildren(make('span','mic-icon',mode==='mic'?'■':'◉'),document.createTextNode(mode==='mic'?'Stop listening':'Start listening'));
+ $('key-start').textContent=mode==='mic'&&tab==='key'?'Stop listening':'Start listening';
  $('demo').textContent=mode==='demo'?'Stop demo':'Try a demo';
  $('source-label').textContent=mode==='mic'?'LISTENING TO YOUR MICROPHONE':mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
 }
@@ -53,11 +59,71 @@ function resetReading(message){
  for(const col of $('chroma').children)col.firstChild.firstChild.style.height='0';
  if(tab==='listen')drawDiagram(null);
 }
-function sendFrame(samples){if(busy||mode==='off')return;busy=true;worker.postMessage({id:generation,samples,gate:Number($('gate').value)},[samples.buffer]);}
+function sendFrame(samples){
+ const message={id:generation,samples,gate:Number($('gate').value)};
+ if(tab==='key'){
+  const frame=keyFrameIndex++;
+  if(frame%KEY_FRAME_STRIDE!==0)return;
+  message.keyTime=frame*1024/12000;
+  message.keyTargetSeconds=Number($('key-duration').value);
+ }
+ if(busy||mode==='off')return;
+ busy=true;
+ worker.postMessage(message,[samples.buffer]);
+}
+
+function keyName({root,mode}){return noteName(root,flats)+' '+mode;}
+
+function renderKeyResult(){
+ const names=keyCandidates.map(keyName);
+ const signature=names.join('|');
+ if(signature===lastKeyResult)return;
+ lastKeyResult=signature;
+ $('key-name').textContent=names[0]??'—';
+ $('key-options').replaceChildren(...names.slice(1).map(name=>make('li','alternative',name)));
+ $('key-alternatives').classList.toggle('hidden',names.length<2);
+}
+
+function showKeyStatus(label,message){
+ $('key-label').textContent=label;
+ if($('key-status').textContent!==message)$('key-status').textContent=message;
+}
+
+function updateKeyReading({db,peak,keyEstimate}){
+ const clipping=peak>.98;
+ const level=Math.max(0,Math.min(100,(db+70)/65*100));
+ $('key-level').textContent=`${Math.round(db)} dBFS${clipping?' · clipping':''}`;
+ $('key-meter-fill').style.width=level+'%';
+ $('key-meter-fill').style.background=clipping?'var(--orange)':'var(--accent)';
+ if(!keyEstimate||keyEstimate.targetSeconds!==Number($('key-duration').value))return;
+
+ const {seconds,recentMusic,candidates,targetSeconds}=keyEstimate;
+ if(candidates.length){
+  keyCandidates=candidates;
+  renderKeyResult();
+  const possible=candidates.length>1;
+  const message=possible
+   ? `${keyName(candidates[0])} is the closest match so far. Keep listening to narrow it down.`
+   : `${keyName(candidates[0])} fits the recent music. Keep listening to follow changes.`;
+  showKeyStatus(possible?'Closest match':'Likely key',message);
+  return;
+ }
+
+ const label=keyCandidates.length?'Last estimate':'Key estimate';
+ if(!recentMusic){
+  showKeyStatus(label,'Waiting for music. Move closer to the sound or check the microphone input.');
+ }else if(seconds<targetSeconds){
+  const message=`Listening for the key. Gathering music (${Math.floor(seconds)} of about ${targetSeconds} seconds).`;
+  showKeyStatus(label,message);
+ }else{
+  showKeyStatus(label,'No clear key yet. Try a section with a melody or several different chords.');
+ }
+}
 worker.onerror=()=>{busy=false;stop();showError('The audio analysis worker could not start. Reload the page in current Chrome or Edge.');};
 worker.onmessage=({data})=>{
  if(data.id!==generation)return;busy=false;if(mode==='off')return;
  if(data.error){stop();showError(data.error);return;}
+ if(tab==='key'){updateKeyReading(data);return;}
  const {db,peak,notes,chroma,candidates,tonality}=data;
  lastLevel=Math.max(0,Math.min(1,(db+70)/65));$('level-label').textContent=`${Math.round(db)} dBFS${peak>.98?' · clipping':''}`;$('meter-fill').style.width=`${lastLevel*100}%`;
  $('meter-fill').style.background=peak>.98?'var(--orange)':'var(--accent)';
@@ -91,17 +157,41 @@ async function stop(message='Microphone off. Start listening when you’re ready
  if(capture){capture.port.onmessage=null;capture.disconnect();capture=null;}if(source){source.disconnect();source=null;}if(silent){silent.disconnect();silent=null;}
  if(stream){for(const track of stream.getTracks())track.stop();stream=null;}
  const old=context;context=null;
- showMode();resetReading(message);$('level-label').textContent='No input';$('meter-fill').style.width='0';
+ showMode();
+ if(tab==='key'){
+  showKeyStatus(keyCandidates.length?'Last estimate':'Key estimate',message);
+  $('key-level').textContent='No input';
+  $('key-meter-fill').style.width='0';
+ }else{
+  resetReading(message);
+  $('level-label').textContent='No input';
+  $('meter-fill').style.width='0';
+ }
  if(old)await old.close().catch(()=>{});
 }
 async function startMic(){
  if(starting){starting=false;await stop('Microphone request canceled.');return;}if(mode==='mic'){await stop();return;}
- starting=true;showError('');await stop();starting=true;
+ const findingKey=tab==='key';
+ showError('');
+ const cleanup=stop();
  const request=++generation;
- $('start').replaceChildren(document.createTextNode('Cancel microphone request'));
- $('state').textContent='CONNECTING';$('status').textContent='Allow microphone access if your browser asks. You can cancel this request.';
+ starting=true;
+ const permissionMessage='Allow microphone access if your browser asks. You can cancel this request.';
+ if(findingKey){
+  keyFrameIndex=0;
+  keyCandidates=[];
+  renderKeyResult();
+  $('key-start').textContent='Cancel microphone request';
+  showKeyStatus('Key estimate',permissionMessage);
+ }else{
+  $('start').textContent='Cancel microphone request';
+  $('status').textContent=permissionMessage;
+ }
+ $('state').textContent='CONNECTING';
  const timeout=async(promise,message)=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),30000);})]);}finally{clearTimeout(timer);}};
  try{
+  await cleanup;
+  if(request!==generation)return;
   if(!window.isSecureContext)throw new Error('Open this app over HTTPS or localhost to enable the microphone.');
   if(!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone access is unavailable. Open this page directly in current Chrome or Edge.');
   const newContext=new AudioContext();context=newContext;
@@ -117,14 +207,20 @@ async function startMic(){
   capture.port.onmessage=({data})=>sendFrame(data);
   stream.getAudioTracks()[0].onended=()=>stop('Microphone disconnected. Reconnect it and start listening again.');
   context.onstatechange=()=>{if(context?.state==='suspended'&&mode==='mic')stop('Audio was paused by the browser. Start listening to resume.');};
-  mode='mic';showMode();resetReading('Play a chord and let it ring briefly.');
+  mode='mic';showMode();
+  if(findingKey)showKeyStatus('Key estimate','Play music near your microphone. The first estimate needs a few seconds.');
+  else resetReading('Play a chord and let it ring briefly.');
  }catch(error){
   if(request===generation){await stop();const messages={NotAllowedError:'Microphone permission was blocked. Allow microphone access in the browser’s site settings, then start again.',NotFoundError:'No microphone was found. Connect or enable a microphone, then try again.',NotReadableError:'The microphone is busy or unavailable. Check your Windows microphone settings and other audio apps.'};showError(messages[error.name]||error.message||'Could not start the microphone. Try Chrome or Edge.');}
  }finally{if(request===generation)starting=false;}
 }
 async function demo(){
  if(mode==='demo'){await stop();return;}if(starting)return;
- showError('');await stop();mode='demo';const demoGeneration=++generation;showMode();resetReading('A generated C · Am · F · G progression. Microphone is off.');
+ showError('');
+ const cleanup=stop(),demoGeneration=++generation;
+ mode='demo';showMode();resetReading('A generated C · Am · F · G progression. Microphone is off.');
+ await cleanup;
+ if(demoGeneration!==generation)return;
  try{context=new AudioContext();await context.resume();}catch{if(demoGeneration===generation){await stop();showError('Audio playback could not start. Try again.');}return;}
  if(demoGeneration!==generation)return;
  const sequence=[[48,52,55,60,64],[45,52,57,60,64],[41,48,53,57,60,65],[43,47,50,55,59,67]];
@@ -250,23 +346,55 @@ async function playScalePreview(){
  }catch(error){stopScalePreview();$('scale-audio-status').textContent='Scale preview could not start. Check your audio output and try again.';}
  finally{button.disabled=false;}
 }
+const tabs=['listen','library','scales','key'];
 function setTab(next){
- tab=next;const isListen=next==='listen';if(next!=='library')stopChordPreview();if(next!=='scales')stopScalePreview();if(!isListen&&(mode!=='off'||starting))stop('Microphone off while exploring the library.');
- $('listen-view').classList.toggle('hidden',next!=='listen');$('library-view').classList.toggle('hidden',next!=='library');$('scale-view').classList.toggle('hidden',next!=='scales');document.querySelector('.workspace').classList.toggle('scales-mode',next==='scales');
- for(const id of ['listen','library','scales']){$(id+'-tab').setAttribute('aria-selected',id===next?'true':'false');$(id+'-tab').classList.toggle('active',id===next);$(id+'-tab').tabIndex=id===next?0:-1;}
- if(isListen){resetReading('Start listening, then play a chord into your microphone.');pending='';streak=0;}else if(next==='library')library();else renderScale();
+ if(next===tab)return;
+ if(mode!=='off'||starting)stop('Listening stopped when you switched tabs.');
+ if(tab==='library')stopChordPreview();
+ if(tab==='scales')stopScalePreview();
+ tab=next;
+ for(const id of tabs){
+  const button=$(id+'-tab'), selected=id===next;
+  button.setAttribute('aria-selected',String(selected));
+  button.classList.toggle('active',selected);
+  button.tabIndex=selected?0:-1;
+  $(button.getAttribute('aria-controls')).classList.toggle('hidden',!selected);
+ }
+ const workspace=document.querySelector('.workspace');
+ workspace.classList.toggle('scales-mode',next==='scales');
+ workspace.classList.toggle('key-mode',next==='key');
+ if(next==='listen')resetReading('Start listening, then play a chord into your microphone.');
+ if(next==='library')library();
+ if(next==='scales')renderScale();
+ if(next==='key')renderKeyResult();
 }
-$('listen-tab').onclick=()=>setTab('listen');$('library-tab').onclick=()=>setTab('library');$('scales-tab').onclick=()=>setTab('scales');
-for(const id of ['listen-tab','library-tab','scales-tab'])$(id).onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();const tabs=['listen','library','scales'],current=tabs.indexOf(tab),next=tabs[(current+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];setTab(next);$(next+'-tab').focus();}};
+for(const id of tabs){
+ const button=$(id+'-tab');
+ button.onclick=()=>setTab(id);
+ button.onkeydown=event=>{
+  const current=tabs.indexOf(id);
+  const destinations={ArrowRight:(current+1)%tabs.length,ArrowLeft:(current+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1};
+  if(!Object.hasOwn(destinations,event.key))return;
+  event.preventDefault();
+  const next=tabs[destinations[event.key]];
+  setTab(next);
+  $(next+'-tab').focus();
+ };
+}
 $('library-root').onchange=library;$('library-quality').onchange=library;
 $('library-play').onclick=playChordPreview;
 $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
-$('start').onclick=startMic;$('demo').onclick=demo;
+$('start').onclick=startMic;$('key-start').onclick=startMic;$('demo').onclick=demo;
+$('key-duration').onchange=()=>{
+ if(mode==='mic'&&tab==='key'){
+  showKeyStatus(keyCandidates.length?'Last estimate':'Key estimate','Updating the listening time…');
+ }
+};
 $('response').onchange=()=>{pending='';streak=0;};
 $('spelling').onchange=()=>{
  flats=$('spelling').value==='flat';const names=flats?FLAT:SHARP;
  for(let i=0;i<12;i++){$('chroma').children[i].lastChild.textContent=names[i];$('library-root').options[i].text=names[i];}
- if(tab==='library')library();else if(tab==='scales')renderScale();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
+ if(tab==='library')library();else if(tab==='scales')renderScale();else if(tab==='key')renderKeyResult();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
 };
 $('gate').oninput=()=>{$('gate-value').textContent=$('gate').value.replace('-','−')+' dB';};
 function customTuning(){

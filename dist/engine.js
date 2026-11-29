@@ -70,7 +70,7 @@ export class Detector{
   this.size=size;this.sampleRate=sampleRate;
   this.window=Float64Array.from({length:size},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(size-1)));
  }
- analyze(samples,gate=-56){
+ analyze(samples,gate=-56,{keyMode=false}={}){
   if(samples.length!==this.size)throw new Error('Incorrect analysis frame size');
   let power=0,peak=0,mean=0;for(const s of samples){power+=s*s;mean+=s;peak=Math.max(peak,Math.abs(s));}
   const db=20*Math.log10(Math.max(1e-9,Math.sqrt(power/samples.length)));
@@ -79,15 +79,17 @@ export class Detector{
   mean/=samples.length;const re=Float64Array.from(samples,(v,i)=>(v-mean)*this.window[i]),im=new Float64Array(this.size);fft(re,im);
   const mag=Float64Array.from({length:this.size/2},(_,i)=>Math.hypot(re[i],im[i]));
   const max=Math.max(...mag),peaks=[];let bandPower=0;
-  for(let i=Math.ceil(60*this.size/this.sampleRate);i<Math.min(mag.length,4500*this.size/this.sampleRate);i++)bandPower+=mag[i]*mag[i];
-  for(let i=Math.ceil(60*this.size/this.sampleRate);i<Math.min(mag.length-2,4500*this.size/this.sampleRate);i++){
+  const minimumMidi=keyMode?28:36;
+  const firstBin=Math.ceil((keyMode?38:60)*this.size/this.sampleRate);
+  for(let i=firstBin;i<Math.min(mag.length,4500*this.size/this.sampleRate);i++)bandPower+=mag[i]*mag[i];
+  for(let i=firstBin;i<Math.min(mag.length-2,4500*this.size/this.sampleRate);i++){
    if(mag[i]<=mag[i-1]||mag[i]<mag[i+1]||mag[i]<max*.018)continue;
    const a=Math.log(Math.max(1e-12,mag[i-1])),b=Math.log(mag[i]),c=Math.log(Math.max(1e-12,mag[i+1]));
    const offset=.5*(a-c)/(a-2*b+c),f=(i+Math.max(-.5,Math.min(.5,offset)))*this.sampleRate/this.size;
    peaks.push({f,amp:mag[i]/max,bin:i});
   }
   peaks.sort((a,b)=>b.amp-a.amp);peaks.splice(100);peaks.sort((a,b)=>a.f-b.f);
-  if(peaks.length<2)return empty;
+  if(peaks.length<(keyMode?1:2))return empty;
   const occupied=new Set();for(const p of peaks)for(let offset=-2;offset<=2;offset++)occupied.add(p.bin+offset);
   let tonalPower=0;for(const bin of occupied)tonalPower+=(mag[bin]||0)**2;
   // Broadband noise can accidentally resemble harmonic families. Require
@@ -96,7 +98,7 @@ export class Detector{
   // Harmonic dictionary + nonnegative coordinate descent: explain overtones
   // with their fundamental before converting the recovered notes to chroma.
   const columns=[];
-  for(let midi=36;midi<=88;midi++){
+  for(let midi=minimumMidi;midi<=88;midi++){
    const f=frequency(midi),fund=peaks.find(p=>Math.abs(1200*Math.log2(p.f/f))<42);
    if(!fund||fund.amp<.025)continue;
    const tuned=fund.f,values=new Float64Array(peaks.length);let norm=0;
@@ -121,8 +123,87 @@ export class Detector{
   const energy=peaks.reduce((s,p)=>s+p.amp*p.amp,0),left=residual.reduce((s,v)=>s+Math.max(0,v)**2,0);
   const tonality=Math.max(0,1-left/Math.max(1e-9,energy));
   const bass=notes.filter(n=>n.strength>.22).sort((a,b)=>a.midi-b.midi)[0]?.midi%12;
-  const candidates=notes.length>=2&&tonality>.52?rankChords(chroma,bass):[];
+  const candidates=!keyMode&&notes.length>=2&&tonality>.52?rankChords(chroma,bass):[];
   return {db,peak,chroma,notes,candidates,tonality};
+ }
+}
+
+// Krumhansl and Kessler's tone profiles, in semitone order from the tonic.
+const KEY_PROFILES = {
+ major: [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],
+ minor: [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17]
+};
+export const KEY_FRAME_STRIDE = 3;
+const KEY_HISTORY_SECONDS = 90;
+const KEY_FRAME_SECONDS = KEY_FRAME_STRIDE * 1024 / 12000;
+
+function centeredUnit(values) {
+ const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+ const centered = values.map(value => value - mean);
+ const length = Math.hypot(...centered);
+ return centered.map(value => length ? value / length : 0);
+}
+
+const KEY_CANDIDATES = Object.entries(KEY_PROFILES).flatMap(([mode, profile]) => {
+ const weights = centeredUnit(profile);
+ return Array.from({length:12}, (_, root) => ({
+  root, mode, weights: weights.map((_, pitch) => weights[(pitch - root + 12) % 12])
+ }));
+});
+
+export class KeyTracker {
+ constructor() {
+  this.frames = [];
+ }
+
+ observe({notes, tonality}, time) {
+  this.frames = this.frames.filter(frame => time - frame.time < KEY_HISTORY_SECONDS);
+  if (!notes.length || tonality < .58) return;
+
+  const pitches = Array(12).fill(0);
+  let bass = null;
+  for (const {midi, strength} of notes) {
+   const pitch = midi % 12;
+   pitches[pitch] = Math.max(pitches[pitch], strength ** .8);
+   if (midi <= 57 && strength >= .35 && (bass === null || midi < bass)) bass = midi;
+  }
+  const total = pitches.reduce((sum, weight) => sum + weight, 0);
+  this.frames.push({time, pitches: pitches.map(weight => weight / total), bass});
+ }
+
+ estimate(time, targetSeconds = 8) {
+  const windowSeconds = Math.max(24, targetSeconds * 1.5);
+  const frames = this.frames.filter(frame => time - frame.time < windowSeconds);
+  const seconds = Math.min(windowSeconds, frames.length * KEY_FRAME_SECONDS);
+  const recentMusic = !!frames.length && time - frames.at(-1).time <= 2.5;
+  if (seconds < targetSeconds || !recentMusic) return {seconds, recentMusic, candidates: []};
+
+  const chroma = Array(12).fill(0);
+  const bass = Array(12).fill(0);
+  let bassWeight = 0;
+  for (const frame of frames) {
+   const weight = 1 - .65 * (time - frame.time) / windowSeconds;
+   frame.pitches.forEach((strength, pitch) => chroma[pitch] += strength * weight);
+   if (frame.bass !== null) {
+    bass[frame.bass % 12] += weight;
+    bassWeight += weight;
+   }
+  }
+  // A held chord or a few repeated notes rarely establish a key.
+  const strongest = Math.max(...chroma);
+  if (chroma.filter(strength => strength >= strongest * .18).length < 5) {
+   return {seconds, recentMusic, candidates: []};
+  }
+
+  const pitches = centeredUnit(chroma);
+  const ranked = KEY_CANDIDATES.map(({root, mode, weights}) => {
+   const correlation = pitches.reduce((sum, strength, pitch) => sum + strength * weights[pitch], 0);
+   const tonicInBass = bassWeight ? bass[root] / bassWeight : 0;
+   return {root, mode, score: correlation + .23 * tonicInBass};
+  }).sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  const candidates = best.score >= .64 ? ranked.filter(key => best.score - key.score <= .11).slice(0, 3) : [];
+  return {seconds, recentMusic, candidates};
  }
 }
 
