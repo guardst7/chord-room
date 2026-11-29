@@ -736,16 +736,18 @@ function renderScaleBoard(scale){
  const board=$('scale-board'),offsets=scale.intervals;board.replaceChildren();
  board.append(make('span','scale-grid-heading','String'));
  for(let fret=0;fret<=12;fret++)board.append(make('span','scale-grid-heading',String(fret)));
- for(let string=0;string<tuning.length;string++){
-  board.append(make('span','scale-string-label',noteName(tuning[string],flats,true)));
+ for(let stringNumber=1;stringNumber<=tuning.length;stringNumber++){
+  // Tuning is stored starting with string 6. The tab view starts with string 1.
+  const openPitch=tuning[tuning.length-stringNumber];
+  board.append(make('span','scale-string-label',noteName(openPitch,flats,true)));
   for(let fret=0;fret<=12;fret++){
-   const midi=tuning[string]+fret,pitch=midi%12,interval=(pitch-scale.root+12)%12,degree=offsets.indexOf(interval),cell=make('span','scale-fret-cell');
+   const midi=openPitch+fret,pitch=midi%12,interval=(pitch-scale.root+12)%12,degree=offsets.indexOf(interval),cell=make('span','scale-fret-cell');
    if(degree>=0){
     cell.classList.add('has-scale-note');
     const note=scale.notes[degree];
     const alteration=(note.length-1)*(note[1]==='♭'?-1:1);
     const octave=Math.floor((midi-alteration)/12)-1;
-    cell.title=`${degree===0?'Root':`Scale degree ${degree+1}`} · ${note}${octave} · string ${string+1}, fret ${fret}`;
+    cell.title=`${degree===0?'Root':`Scale degree ${degree+1}`} · ${note}${octave} · string ${stringNumber}, fret ${fret}`;
     cell.setAttribute('aria-label',cell.title);
     cell.append(make('span',degree===0?'scale-dot scale-root':'scale-dot',degree===0?'R':String(degree+1)));
    }
