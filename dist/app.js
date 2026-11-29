@@ -1,5 +1,6 @@
 import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,scaleKeySignature,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 import {createFretMap} from './fret-map.js?v=CHORDROOM_RELEASE';
+import {createCapoHelper} from './capo.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -25,6 +26,7 @@ let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 let scaleAnimationFrame=null,highlightedScaleNote=null;
 const fretMap=createFretMap();
+const capoHelper=createCapoHelper();
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -867,7 +869,37 @@ async function playScalePreview(){
   if(token===scaleGeneration)button.disabled=false;
  }
 }
-const tabs=['listen','library','scales','key','tuner','fretmap'];
+const tabs=['listen','library','scales','key','tuner','fretmap','capo'];
+const mobileGroups={
+ listen:['listen','key'],
+ library:['library','scales'],
+ fretmap:['fretmap'],
+ tools:['tuner','capo']
+};
+const mobileLayout=window.matchMedia('(max-width: 900px)');
+const groupFor=tool=>Object.keys(mobileGroups).find(group=>mobileGroups[group].includes(tool));
+const lastTool={listen:'listen',library:'library',fretmap:'fretmap',tools:'tuner'};
+const navigationStorageKey='chordroom.mobile-tools.v1';
+try{
+ const saved=JSON.parse(localStorage.getItem(navigationStorageKey)||'{}');
+ for(const [group,tools] of Object.entries(mobileGroups)){
+  if(tools.includes(saved?.[group]))lastTool[group]=saved[group];
+ }
+}catch{}
+
+function updateWorkspaceNavigation(){
+ const group=groupFor(tab);
+ for(const name of Object.keys(mobileGroups)){
+  $('mobile-'+name).setAttribute('aria-pressed',String(name===group));
+ }
+ for(const id of tabs){
+  $(id+'-tab').dataset.mobileVisible=String(mobileGroups[group].includes(id));
+ }
+ const strip=$('workspace-tabs');
+ strip.classList.toggle('direct-mobile-tab',group==='fretmap');
+ strip.setAttribute('aria-label',mobileLayout.matches?$('mobile-'+group).textContent:'Workspace');
+}
+
 function setTab(next){
  if(next===tab)return;
  if(keyFileJob)endFileKeyJob('Analysis canceled when you switched tabs. Choose Analyze whole song to try again.');
@@ -876,6 +908,8 @@ function setTab(next){
  if(tab==='scales')stopScalePreview();
  if(tab==='fretmap')fretMap.stop();
  tab=next;
+ lastTool[groupFor(next)]=next;
+ try{localStorage.setItem(navigationStorageKey,JSON.stringify(lastTool));}catch{}
  for(const id of tabs){
   const button=$(id+'-tab'), selected=id===next;
   button.setAttribute('aria-selected',String(selected));
@@ -888,6 +922,8 @@ function setTab(next){
  workspace.classList.toggle('key-mode',next==='key');
  workspace.classList.toggle('tuner-mode',next==='tuner');
  workspace.classList.toggle('fret-map-mode',next==='fretmap');
+ workspace.classList.toggle('capo-mode',next==='capo');
+ updateWorkspaceNavigation();
  showMode();
  if(next==='listen')resetReading(listeningPrompt());
  if(next==='library')library();
@@ -906,15 +942,28 @@ for(const id of tabs){
  const button=$(id+'-tab');
  button.onclick=()=>setTab(id);
  button.onkeydown=event=>{
-  const current=tabs.indexOf(id);
-  const destinations={ArrowRight:(current+1)%tabs.length,ArrowLeft:(current+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1};
+  const available=mobileLayout.matches?mobileGroups[groupFor(id)]:tabs;
+  const current=available.indexOf(id);
+  const destinations={ArrowRight:(current+1)%available.length,ArrowLeft:(current+available.length-1)%available.length,Home:0,End:available.length-1};
   if(!Object.hasOwn(destinations,event.key))return;
   event.preventDefault();
-  const next=tabs[destinations[event.key]];
+  const next=available[destinations[event.key]];
   setTab(next);
   $(next+'-tab').focus();
  };
 }
+for(const group of Object.keys(mobileGroups)){
+ $('mobile-'+group).onclick=()=>setTab(lastTool[group]);
+}
+mobileLayout.addEventListener('change',()=>{
+ updateWorkspaceNavigation();
+ const group=groupFor(tab);
+ if(mobileLayout.matches&&tab==='fretmap'&&document.activeElement===$('fretmap-tab')){
+  $('mobile-fretmap').focus();
+ }else if(!mobileLayout.matches&&document.activeElement===$('mobile-'+group)){
+  $(tab+'-tab').focus();
+ }
+});
 for(const id of ['library-root','library-quality']){
  $(id).onchange=()=>{clearLibraryChordSpelling();library();};
 }
@@ -961,6 +1010,7 @@ $('key-duration').onchange=()=>{
 $('response').onchange=()=>{pending='';streak=0;};
 $('spelling').onchange=()=>{
  flats=$('spelling').value==='flat';const names=flats?FLAT:SHARP;
+ capoHelper.setSpelling(flats);
  for(let i=0;i<12;i++){$('chroma').children[i].lastChild.textContent=names[i];$('library-root').options[i].text=names[i];}
  if(tab==='tuner'){populateTunerTargets();renderTuner();}
  else if(tab==='fretmap')fretMap.setTuning(tuning,flats);
@@ -1007,4 +1057,4 @@ window.addEventListener('pagehide',()=>{
  fretMap.stop();
  if(tab==='key'&&usingKeyFile())updateFileKeyControls();
 });
-renderHistory();drawDiagram(null);showMode();showAudioInput('chord');showAudioInput('key');
+renderHistory();drawDiagram(null);showMode();showAudioInput('chord');showAudioInput('key');updateWorkspaceNavigation();

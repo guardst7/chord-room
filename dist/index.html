@@ -15,13 +15,20 @@
    <div class="main-column">
     <section class="listener panel" aria-label="Music workspace">
      <div class="panel-top">
-      <div class="tabs" role="tablist" aria-label="Workspace">
+      <nav class="workspace-mobile-nav" aria-label="Workspace sections">
+       <button id="mobile-listen" type="button" aria-pressed="true">Listen</button>
+       <button id="mobile-library" type="button" aria-pressed="false">Library</button>
+       <button id="mobile-fretmap" type="button" aria-pressed="false">Fret map</button>
+       <button id="mobile-tools" type="button" aria-pressed="false">Tools</button>
+      </nav>
+      <div id="workspace-tabs" class="tabs" role="tablist" aria-label="Workspace">
        <button id="listen-tab" role="tab" aria-selected="true" aria-controls="listen-view" class="tab active">Chord listener</button>
        <button id="library-tab" role="tab" aria-selected="false" aria-controls="library-view" class="tab" tabindex="-1">Chord library</button>
        <button id="scales-tab" role="tab" aria-selected="false" aria-controls="scale-view" class="tab" tabindex="-1">Scale library</button>
        <button id="key-tab" role="tab" aria-selected="false" aria-controls="key-view" class="tab" tabindex="-1">Key finder</button>
        <button id="tuner-tab" role="tab" aria-selected="false" aria-controls="tuner-view" class="tab" tabindex="-1">Tuner</button>
        <button id="fretmap-tab" role="tab" aria-selected="false" aria-controls="fret-map-view" class="tab" tabindex="-1">Fret map</button>
+       <button id="capo-tab" role="tab" aria-selected="false" aria-controls="capo-view" class="tab" tabindex="-1">Capo helper</button>
       </div>
       <span id="state" class="state">MIC OFF</span>
      </div>
@@ -176,6 +183,38 @@
        </div>
       </div>
       <div id="fret-map-error" class="error hidden" role="alert"></div>
+     </div>
+     <div id="capo-view" class="capo-view hidden" role="tabpanel" aria-labelledby="capo-tab">
+      <h2>Capo helper</h2>
+      <p class="muted">Find easier guitar shapes that sound in the same key as the song.</p>
+      <form id="capo-form" class="capo-form">
+       <div class="capo-fields">
+        <label>Chord names you have
+         <select id="capo-input-kind">
+          <option value="shapes">Shapes the artist plays</option>
+          <option value="sounding">Sounding chords from the chart</option>
+         </select>
+        </label>
+        <label id="capo-artist-field">Artist’s capo
+         <select id="capo-artist-fret"><option value="0">None</option></select>
+        </label>
+        <label>Highest capo fret to suggest
+         <select id="capo-max-fret"></select>
+        </label>
+       </div>
+       <label>Chord progression
+        <textarea id="capo-progression" rows="2" placeholder="A E F#m D" maxlength="600" required aria-describedby="capo-entry-help"></textarea>
+       </label>
+       <p id="capo-entry-help" class="muted">Enter chord names separated by spaces, commas, or bar lines. Slash chords like G/B work too.</p>
+       <button type="submit" class="primary">Find easier shapes</button>
+      </form>
+      <p id="capo-error" class="error hidden" role="alert"></p>
+      <section id="capo-result" class="capo-result hidden" aria-labelledby="capo-result-heading">
+       <h3 id="capo-result-heading">Ways to play along</h3>
+       <p id="capo-summary" class="muted" role="status"></p>
+       <div class="capo-table-wrap"><table id="capo-table" class="capo-table" aria-label="Sounding chords and shapes for different capo positions"></table></div>
+       <p class="muted">Shapes are relative to the capo. Open shape suggestions assume standard guitar tuning.</p>
+      </section>
      </div>
     </section>
     <section class="notes-panel panel"><div class="section-head"><h2>Inside the chord</h2><span id="note-count">Waiting for sound</span></div><div id="notes" class="note-list"><span class="empty-copy">Detected pitches will appear here.</span></div><div class="chroma" id="chroma" aria-label="Pitch class strengths"></div><div class="alternatives-head"><h3>Other possibilities</h3><span>Same sound, another reading</span></div><div id="alternatives" class="alternatives"><p class="empty-copy">Alternative chord names will appear as you play.</p></div></section>
