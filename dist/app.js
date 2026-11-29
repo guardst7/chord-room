@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,chordsInKey,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -16,6 +16,7 @@ let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,so
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
+let pinnedKey=null,lastChordSet='',libraryKeyChord=null;
 let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 let scaleAnimationFrame=null,highlightedScaleNote=null;
@@ -176,16 +177,72 @@ function populateTunerTargets(){
  control.value=selected||'auto';
 }
 
-function keyName({root,mode}){return noteName(root,flats)+' '+mode;}
+function keyName(key){return formatKeyName(key,flats);}
+
+function openKeyChord(chord){
+ clearLibraryKeyChord();
+ libraryKeyChord=chord;
+ $('library-root').value=String(chord.root);
+ $('library-quality').value=String(QUALITIES.findIndex(([suffix])=>suffix===chord.suffix));
+ setTab('library');
+ $('library-tab').focus();
+}
+
+function renderKeyChords(){
+ const key=pinnedKey??keyCandidates[0];
+ $('key-chords').classList.toggle('hidden',!key);
+ if(!key)return;
+
+ const name=keyName(key);
+ const isPinned=Boolean(pinnedKey);
+ const followLabel=isPinned?'Follow detected key':'Pin this key';
+ const scaleName=key.mode==='minor'?name.replace(' minor',' natural minor'):name;
+ const summary=`${scaleName} · ${isPinned?'Pinned':'Following the estimate'}`;
+ if($('key-follow').textContent!==followLabel)$('key-follow').textContent=followLabel;
+ if($('key-chords-summary').textContent!==summary)$('key-chords-summary').textContent=summary;
+ if(lastChordSet===name)return;
+ lastChordSet=name;
+
+ const items=chordsInKey(key,flats).map(chord=>{
+  const item=make('li');
+  const button=make('button','key-chord');
+  button.type='button';
+  button.setAttribute('aria-label',`Open ${chord.label} in Chord library`);
+  button.append(make('span','key-degree',chord.degree),make('strong','',chord.label));
+  button.onclick=()=>openKeyChord(chord);
+  item.append(button);
+  return item;
+ });
+ $('key-chord-list').replaceChildren(...items);
+}
 
 function renderKeyResult(){
  const names=keyCandidates.map(keyName);
  const signature=names.join('|');
- if(signature===lastKeyResult)return;
- lastKeyResult=signature;
- $('key-name').textContent=names[0]??'—';
- $('key-options').replaceChildren(...names.slice(1).map(name=>make('li','alternative',name)));
- $('key-alternatives').classList.toggle('hidden',names.length<2);
+ if(signature!==lastKeyResult){
+  lastKeyResult=signature;
+  $('key-name').textContent=names[0]??'—';
+  const options=keyCandidates.slice(1).map((key,index)=>{
+   const item=make('li');
+   const button=make('button','alternative key-option',names[index+1]);
+   button.type='button';
+   button.setAttribute('aria-label',`Explore chords in ${names[index+1]}`);
+   button.onclick=()=>{
+    pinnedKey=key;
+    renderKeyResult();
+   };
+   item.append(button);
+   return item;
+  });
+  $('key-options').replaceChildren(...options);
+  $('key-alternatives').classList.toggle('hidden',names.length<2);
+ }
+ Array.from($('key-options').children).forEach((item,index)=>{
+  const key=keyCandidates[index+1];
+  const selected=pinnedKey?.root===key.root&&pinnedKey.mode===key.mode;
+  item.firstElementChild.setAttribute('aria-pressed',String(selected));
+ });
+ renderKeyChords();
 }
 
 function showKeyStatus(label,message){
@@ -442,11 +499,11 @@ function drawSignal(){
  for(let i=0;i<levels.length;i++){const h=mode==='off'?2:Math.max(2,levels[i]*45);c.fillStyle=mode==='demo'?'#e6ad7d':'#a9d8ba';c.globalAlpha=mode==='off'?.28:.35+.65*i/levels.length;c.beginPath();c.roundRect(i*w+1,35-h/2,Math.max(1,w-3),h,2);c.fill();}c.globalAlpha=1;
 }
 setInterval(drawSignal,85);drawSignal();
-function drawDiagram(chord){
- const key=chord?`${chord.root}:${chord.suffix}:${chord.bass}:${tuning}:${flats}`:'empty';if(key===diagramKey)return;diagramKey=key;
+function drawDiagram(chord,name=chord?chordName(chord,flats):'Find your shape'){
+ const key=chord?`${chord.root}:${chord.suffix}:${chord.bass}:${tuning}:${flats}:${name}`:'empty';if(key===diagramKey)return;diagramKey=key;
  const voicing=chord?guitarVoicing(chord,tuning):null;
- $('voicing-name').textContent=chord?chordName(chord,flats):'Find your shape';
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 220 208');svg.setAttribute('role','img');svg.setAttribute('aria-label',voicing?`${chordName(chord,flats)} guitar diagram. Frets low to high: ${voicing.frets.map(f=>f<0?'muted':f).join(', ')}`:'Empty guitar chord diagram');
+ $('voicing-name').textContent=name;
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 220 208');svg.setAttribute('role','img');svg.setAttribute('aria-label',voicing?`${name} guitar diagram. Frets low to high: ${voicing.frets.map(f=>f<0?'muted':f).join(', ')}`:'Empty guitar chord diagram');
  const add=(tag,attrs,text)=>{const el=document.createElementNS(ns,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);if(text!=null)el.textContent=text;svg.append(el);};
  const frets=voicing?.frets||[-1,-1,-1,-1,-1,-1],positive=frets.filter(f=>f>0),base=positive.length&&Math.max(...positive)>4?Math.min(...positive):1;
  for(let f=0;f<=5;f++)add('line',{x1:35,y1:41+f*27,x2:185,y2:41+f*27,stroke:'#627568','stroke-width':f===0&&base===1?4:1});
@@ -460,12 +517,21 @@ function drawDiagram(chord){
  $('voicing-caption').textContent=chord?(voicing?'One suggested shape · numbers are frets, ○ is open, × is muted.':'No full six-string shape found in this search. Try a partial voicing.'):'A possible fingering appears with your chord.';
  $('tuning-display').textContent=tuning.map(n=>noteName(n,flats)).join(' · ');
 }
+function clearLibraryKeyChord(){
+ if(!libraryKeyChord)return;
+ const root=libraryKeyChord.root;
+ $('library-root').options[root].text=noteName(root,flats);
+ libraryKeyChord=null;
+}
 function library(){
  const root=Number($('library-root').value),[suffix,quality,intervals]=QUALITIES[Number($('library-quality').value)];
  const chord={root,suffix,quality,pcs:intervals.map(i=>(i+root)%12)};
+ const name=libraryKeyChord?.label??chordName(chord,flats);
+ const names=libraryKeyChord?.notes??chord.pcs.map(p=>noteName(p,flats));
+ if(libraryKeyChord)$('library-root').options[root].text=names[0];
  selectedLibraryChord=chord;stopChordPreview();$('library-audio-status').textContent='';
- $('library-name').textContent=chordName(chord,flats);$('library-notes').textContent=chord.pcs.map(p=>noteName(p,flats)).join(' · ');drawDiagram(chord);
- $('notes').replaceChildren(...chord.pcs.map(p=>make('span','note-pill',noteName(p,flats))));$('note-count').textContent=`${chord.pcs.length} template tones`;
+ $('library-name').textContent=name;$('library-notes').textContent=names.join(' · ');drawDiagram(chord,name);
+ $('notes').replaceChildren(...names.map(note=>make('span','note-pill',note)));$('note-count').textContent=`${chord.pcs.length} template tones`;
  for(let i=0;i<12;i++)$('chroma').children[i].firstChild.firstChild.style.height=chord.pcs.includes(i)?'100%':'0';
  $('alternatives').replaceChildren(make('p','empty-copy','Return to Chord listener for audio-based alternatives.'));
 }
@@ -622,8 +688,15 @@ for(const id of tabs){
   $(next+'-tab').focus();
  };
 }
-$('library-root').onchange=library;$('library-quality').onchange=library;
+for(const id of ['library-root','library-quality']){
+ $(id).onchange=()=>{clearLibraryKeyChord();library();};
+}
 $('library-play').onclick=playChordPreview;
+$('key-follow').onclick=()=>{
+ pinnedKey=pinnedKey?null:keyCandidates[0];
+ renderKeyResult();
+ if(!pinnedKey&&!keyCandidates.length)$('key-start').focus();
+};
 $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
 $('start').onclick=startListening;$('key-start').onclick=startListening;$('demo').onclick=demo;
 $('tuner-start').onclick=startListening;

@@ -42,6 +42,49 @@ export const noteName=(midi,flats=false,octave=false)=>(flats?FLAT:SHARP)[((midi
 export const frequency=m=>440*2**((m-69)/12);
 export const chordName=(chord,flats=false)=>noteName(chord.root,flats)+chord.suffix+(chord.bass!=null&&chord.bass!==chord.root?'/'+noteName(chord.bass,flats):'');
 
+const KEY_TONICS = {
+ major:['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'],
+ minor:['C','C♯','D','D♯','E','F','F♯','G','G♯','A','B♭','B']
+};
+const KEY_SCALES = {
+ major:SCALES.find(scale=>scale.id==='ionian').intervals,
+ minor:SCALES.find(scale=>scale.id==='aeolian').intervals
+};
+const NATURAL_LETTERS = 'CDEFGAB';
+const ROMAN_DEGREES = ['I','II','III','IV','V','VI','VII'];
+const TRIAD_SUFFIXES = {'4:7':'','3:7':'m','3:6':'dim'};
+
+export function keyName({root,mode}, flats=false) {
+ let tonic=KEY_TONICS[mode][root];
+ if(flats && mode==='major' && root===6)tonic='G♭';
+ if(flats && mode==='minor' && root===3)tonic='E♭';
+ return tonic+' '+mode;
+}
+
+export function chordsInKey(key, flats=false) {
+ const tonicLetter=NATURAL_LETTERS.indexOf(keyName(key,flats)[0]);
+ const pitches=KEY_SCALES[key.mode].map(interval=>(key.root+interval)%12);
+ const names=pitches.map((pitch,index)=>{
+  const letterIndex=(tonicLetter+index)%7;
+  const difference=(pitch-KEY_SCALES.major[letterIndex]+18)%12-6;
+  const accidental=difference<0?'♭'.repeat(-difference):'♯'.repeat(difference);
+  return NATURAL_LETTERS[letterIndex]+accidental;
+ });
+ return pitches.map((root,index)=>{
+  const third=(index+2)%7, fifth=(index+4)%7;
+  const intervals=[third,fifth].map(degree=>(pitches[degree]-root+12)%12);
+  const suffix=TRIAD_SUFFIXES[intervals.join(':')];
+  const roman=ROMAN_DEGREES[index];
+  return {
+   root,
+   suffix,
+   label:names[index]+suffix,
+   degree:suffix?roman.toLowerCase()+(suffix==='dim'?'°':''):roman,
+   notes:[names[index],names[third],names[fifth]]
+  };
+ });
+}
+
 function interpolatePeriod(lag, left, center, right) {
  const curvature = left - 2 * center + right;
  const offset = curvature > 0 ? Math.min(.5, Math.max(-.5, (left - right) / (2 * curvature))) : 0;

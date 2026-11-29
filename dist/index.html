@@ -80,6 +80,17 @@
       <div id="key-error" class="error hidden" role="alert"></div>
       <p id="key-device-help" class="key-help muted hidden">In desktop Chrome or Edge, choose the music tab and turn on tab audio. For a desktop music player, choose the entire screen and turn on system audio if offered. Chordroom uses only the audio. You can switch to the music tab while listening.</p>
       <p id="key-help" class="key-help muted">Play a section with several notes or chords. The finder estimates major and minor keys. Choose a longer listening time if the key is unclear. The estimate follows the recent music until you stop.</p>
+      <section id="key-chords" class="key-chords hidden" aria-labelledby="key-chords-heading">
+       <div class="key-chords-header">
+        <div>
+         <h3 id="key-chords-heading">Chords in this key</h3>
+         <p id="key-chords-summary" class="muted"></p>
+        </div>
+        <button id="key-follow" class="text-button key-follow" type="button">Pin this key</button>
+       </div>
+       <ul id="key-chord-list" class="key-chord-list"></ul>
+       <p class="muted key-chords-help">Open a chord to see a guitar fingering and hear how it sounds.</p>
+      </section>
      </div>
      <div id="tuner-view" role="tabpanel" aria-labelledby="tuner-tab" class="hidden">
       <div class="tuner-stage">
