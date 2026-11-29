@@ -1,4 +1,5 @@
 import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,scaleKeySignature,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
+import {createFretMap} from './fret-map.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -23,6 +24,7 @@ let keyFileMessage=pickFileMessage;
 let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 let scaleAnimationFrame=null,highlightedScaleNote=null;
+const fretMap=createFretMap();
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -865,13 +867,14 @@ async function playScalePreview(){
   if(token===scaleGeneration)button.disabled=false;
  }
 }
-const tabs=['listen','library','scales','key','tuner'];
+const tabs=['listen','library','scales','key','tuner','fretmap'];
 function setTab(next){
  if(next===tab)return;
  if(keyFileJob)endFileKeyJob('Analysis canceled when you switched tabs. Choose Analyze whole song to try again.');
  if(mode!=='off'||starting)stop('Listening stopped when you switched tabs.');
  if(tab==='library')stopChordPreview();
  if(tab==='scales')stopScalePreview();
+ if(tab==='fretmap')fretMap.stop();
  tab=next;
  for(const id of tabs){
   const button=$(id+'-tab'), selected=id===next;
@@ -884,6 +887,7 @@ function setTab(next){
  workspace.classList.toggle('scales-mode',next==='scales');
  workspace.classList.toggle('key-mode',next==='key');
  workspace.classList.toggle('tuner-mode',next==='tuner');
+ workspace.classList.toggle('fret-map-mode',next==='fretmap');
  showMode();
  if(next==='listen')resetReading(listeningPrompt());
  if(next==='library')library();
@@ -896,6 +900,7 @@ function setTab(next){
   populateTunerTargets();
   resetTuner('Start tuning, then pluck one open string.');
  }
+ if(next==='fretmap')fretMap.setTuning(tuning,flats);
 }
 for(const id of tabs){
  const button=$(id+'-tab');
@@ -958,6 +963,7 @@ $('spelling').onchange=()=>{
  flats=$('spelling').value==='flat';const names=flats?FLAT:SHARP;
  for(let i=0;i<12;i++){$('chroma').children[i].lastChild.textContent=names[i];$('library-root').options[i].text=names[i];}
  if(tab==='tuner'){populateTunerTargets();renderTuner();}
+ else if(tab==='fretmap')fretMap.setTuning(tuning,flats);
  else if(tab==='library')library();else if(tab==='scales')renderScale();else if(tab==='key')renderKeyResult();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
 };
 $('gate').oninput=()=>{$('gate-value').textContent=$('gate').value.replace('-','−')+' dB';};
@@ -967,6 +973,7 @@ function applyTuning(pitches){
  if(tab==='library')library();
  else if(tab==='scales')renderScale();
  else if(tab==='tuner'){populateTunerTargets();renderTuner();}
+ else if(tab==='fretmap')fretMap.setTuning(tuning,flats);
  else drawDiagram(active);
 }
 function customTuning(){
@@ -992,10 +999,12 @@ document.addEventListener('visibilitychange',()=>{
  if(captureInput!=='device'&&(mode!=='off'||starting))stop('Listening stopped while the tab was hidden. Start again when you’re ready.');
  if(previewSource)stopChordPreview();
  if(scaleContext)stopScalePreview();
+ if(tab==='fretmap')fretMap.stop();
 });
 window.addEventListener('pagehide',()=>{
  if(keyFileJob)endFileKeyJob('Analysis canceled. Choose Analyze whole song to try again.');
  stop();stopChordPreview();stopScalePreview();
+ fretMap.stop();
  if(tab==='key'&&usingKeyFile())updateFileKeyControls();
 });
 renderHistory();drawDiagram(null);showMode();showAudioInput('chord');showAudioInput('key');

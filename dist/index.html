@@ -21,6 +21,7 @@
        <button id="scales-tab" role="tab" aria-selected="false" aria-controls="scale-view" class="tab" tabindex="-1">Scale library</button>
        <button id="key-tab" role="tab" aria-selected="false" aria-controls="key-view" class="tab" tabindex="-1">Key finder</button>
        <button id="tuner-tab" role="tab" aria-selected="false" aria-controls="tuner-view" class="tab" tabindex="-1">Tuner</button>
+       <button id="fretmap-tab" role="tab" aria-selected="false" aria-controls="fret-map-view" class="tab" tabindex="-1">Fret map</button>
       </div>
       <span id="state" class="state">MIC OFF</span>
      </div>
@@ -140,6 +141,40 @@
       </div>
       <div id="tuner-error" class="error hidden" role="alert"></div>
       <p class="key-help muted">Let one string ring. If the tuner picks the wrong target, select the string you’re tuning. Change your open-string pitches in <strong>Your setup</strong>. Reference pitch is A = 440 Hz.</p>
+     </div>
+     <div id="fret-map-view" role="tabpanel" aria-labelledby="fretmap-tab" class="fret-map hidden">
+      <div class="fret-map-header">
+       <div>
+        <h2>Explore the fretboard</h2>
+        <p id="fret-map-help" class="muted">Tap any note to play it. On a touch screen, tap several strings together to hear a chord.</p>
+       </div>
+       <div class="fret-map-controls">
+        <label>How to play
+         <select id="fret-map-mode">
+          <option value="notes">Play notes</option>
+          <option value="chord">Build a chord</option>
+         </select>
+        </label>
+        <label>Fret range
+         <select id="fret-map-range">
+          <option value="0">Open to 12</option>
+          <option value="12">12 to 24</option>
+         </select>
+        </label>
+       </div>
+      </div>
+      <div id="fret-map-scroll" class="fret-map-scroll">
+       <table id="fret-map-board" class="fret-map-board" aria-label="Guitar fretboard, string 1 at the top"></table>
+      </div>
+      <p class="fret-map-keyboard muted">On narrow screens, scroll sideways. On a keyboard, use the arrow keys to move between notes.</p>
+      <div class="fret-map-footer">
+       <p id="fret-map-readout" class="fret-map-readout" role="status">Choose a fret or an open string.</p>
+       <div id="fret-map-chord-controls" class="fret-map-chord-controls hidden">
+        <button id="fret-map-play" class="primary" type="button" disabled>Play chord</button>
+        <button id="fret-map-clear" class="secondary" type="button" disabled>Clear</button>
+       </div>
+      </div>
+      <div id="fret-map-error" class="error hidden" role="alert"></div>
      </div>
     </section>
     <section class="notes-panel panel"><div class="section-head"><h2>Inside the chord</h2><span id="note-count">Waiting for sound</span></div><div id="notes" class="note-list"><span class="empty-copy">Detected pitches will appear here.</span></div><div class="chroma" id="chroma" aria-label="Pitch class strengths"></div><div class="alternatives-head"><h3>Other possibilities</h3><span>Same sound, another reading</span></div><div id="alternatives" class="alternatives"><p class="empty-copy">Alternative chord names will appear as you play.</p></div></section>
