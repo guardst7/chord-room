@@ -28,7 +28,7 @@ jobs:
           mkdir -p _site
           cp -R dist/. _site/
           # Give each release its own asset URLs and offline cache.
-          sed -i "s/CHORDROOM_RELEASE/${GITHUB_SHA}/g" _site/{index.html,app.js,worker.js,service-worker.js,fret-map.js,capo.js}
+          sed -i "s/CHORDROOM_RELEASE/${GITHUB_SHA}/g" _site/{index.html,app.js,worker.js,service-worker.js,fret-map.js,capo.js,circle-of-fifths.js}
           touch _site/.nojekyll
       - name: Configure Pages
         uses: actions/configure-pages@v5

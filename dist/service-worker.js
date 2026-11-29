@@ -2,7 +2,7 @@ const RELEASE = 'CHORDROOM_RELEASE';
 const CACHE_NAME = 'chordroom-shell-' + RELEASE;
 const APP_FILES = [
   './index.html',
-  ...['style.css', 'app.js', 'engine.js', 'worker.js', 'capture.js', 'fret-map.js', 'capo.js'].map(file => `./${file}?v=${RELEASE}`),
+  ...['style.css', 'app.js', 'engine.js', 'worker.js', 'capture.js', 'fret-map.js', 'capo.js', 'circle-of-fifths.js'].map(file => `./${file}?v=${RELEASE}`),
   './icon.svg',
   './manifest.webmanifest',
   './icons/icon-192.png',

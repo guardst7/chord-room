@@ -25,6 +25,7 @@
        <button id="listen-tab" role="tab" aria-selected="true" aria-controls="listen-view" class="tab active">Chord listener</button>
        <button id="library-tab" role="tab" aria-selected="false" aria-controls="library-view" class="tab" tabindex="-1">Chord library</button>
        <button id="scales-tab" role="tab" aria-selected="false" aria-controls="scale-view" class="tab" tabindex="-1">Scale library</button>
+       <button id="circle-tab" role="tab" aria-selected="false" aria-controls="circle-view" class="tab" tabindex="-1">Circle of Fifths</button>
        <button id="key-tab" role="tab" aria-selected="false" aria-controls="key-view" class="tab" tabindex="-1">Key finder</button>
        <button id="tuner-tab" role="tab" aria-selected="false" aria-controls="tuner-view" class="tab" tabindex="-1">Tuner</button>
        <button id="fretmap-tab" role="tab" aria-selected="false" aria-controls="fret-map-view" class="tab" tabindex="-1">Fret map</button>
@@ -63,6 +64,25 @@
        <ul id="scale-chord-list" class="chord-choice-list"></ul>
        <p class="muted">Open a chord to see a guitar fingering and hear how it sounds.</p>
       </section>
+     </div>
+     <div id="circle-view" role="tabpanel" aria-labelledby="circle-tab" class="circle-view hidden">
+      <h2>Circle of Fifths</h2>
+      <p id="circle-help" class="muted">Choose a key. Major keys are on the outside, with their relative minors on the inside. Each step clockwise goes up a fifth.</p>
+      <div class="circle-layout">
+       <svg id="circle-wheel" class="circle-wheel" viewBox="0 0 400 400" role="group" aria-label="Key wheel" aria-describedby="circle-help circle-keyboard-help">
+        <desc id="circle-keyboard-help">Use Left and Right to move around the wheel, Up to pick the major key, and Down to pick the relative minor.</desc>
+       </svg>
+       <div class="circle-details">
+        <div class="circle-selection" role="status">
+         <h3 id="circle-key"></h3>
+         <p>Relative key <strong id="circle-relative"></strong></p>
+         <p>Key signature <strong id="circle-signature"></strong></p>
+        </div>
+        <button id="circle-scale" class="preview-button" type="button">Open scale</button>
+        <h3 id="circle-chords-heading">Chords in this key</h3>
+        <ul id="circle-chords" class="chord-choice-list" aria-labelledby="circle-chords-heading"></ul>
+       </div>
+      </div>
      </div>
      <div id="key-view" role="tabpanel" aria-labelledby="key-tab" class="hidden">
       <div class="key-stage">
