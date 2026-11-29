@@ -268,6 +268,7 @@ const KEY_PROFILES = {
  minor: [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17]
 };
 export const KEY_FRAME_STRIDE = 3;
+export const KEY_FILE_SAMPLE_RATE = 12000;
 const KEY_HISTORY_SECONDS = 90;
 const KEY_FRAME_SECONDS = KEY_FRAME_STRIDE * 1024 / 12000;
 
@@ -285,15 +286,8 @@ const KEY_CANDIDATES = Object.entries(KEY_PROFILES).flatMap(([mode, profile]) =>
  }));
 });
 
-export class KeyTracker {
- constructor() {
-  this.frames = [];
- }
-
- observe({notes, tonality}, time) {
-  this.frames = this.frames.filter(frame => time - frame.time < KEY_HISTORY_SECONDS);
-  if (!notes.length || tonality < .58) return;
-
+function keyEvidence({notes, tonality}) {
+  if (!notes.length || tonality < .58) return null;
   const pitches = Array(12).fill(0);
   let bass = null;
   for (const {midi, strength} of notes) {
@@ -302,7 +296,49 @@ export class KeyTracker {
    if (midi <= 57 && strength >= .35 && (bass === null || midi < bass)) bass = midi;
   }
   const total = pitches.reduce((sum, weight) => sum + weight, 0);
-  this.frames.push({time, pitches: pitches.map(weight => weight / total), bass});
+  return {pitches: pitches.map(weight => weight / total), bass};
+}
+
+function keyTotals() {
+ return {chroma: Array(12).fill(0), bass: Array(12).fill(0), bassWeight: 0, seconds: 0};
+}
+
+function addKeyEvidence(totals, frame, seconds, weight = 1) {
+  frame.pitches.forEach((strength, pitch) => totals.chroma[pitch] += strength * weight);
+  if (frame.bass !== null) {
+   totals.bass[frame.bass % 12] += weight;
+   totals.bassWeight += weight;
+  }
+  totals.seconds += seconds;
+}
+
+function rankKeyEvidence({chroma,bass,bassWeight}) {
+  // A held chord or a few repeated notes rarely establish a key.
+  const strongest = Math.max(...chroma);
+  if (!strongest || chroma.filter(strength => strength >= strongest * .18).length < 5) return [];
+
+  const pitches = centeredUnit(chroma);
+  return KEY_CANDIDATES.map(({root, mode, weights}) => {
+   const correlation = pitches.reduce((sum, strength, pitch) => sum + strength * weights[pitch], 0);
+   const tonicInBass = bassWeight ? bass[root] / bassWeight : 0;
+   return {root, mode, score: correlation + .23 * tonicInBass};
+  }).sort((a, b) => b.score - a.score);
+}
+
+function closestKeyCandidates(ranked) {
+  const best = ranked[0];
+  return best?.score >= .64 ? ranked.filter(key => best.score - key.score <= .11).slice(0, 3) : [];
+}
+
+export class KeyTracker {
+ constructor() {
+  this.frames = [];
+ }
+
+ observe(frame, time) {
+  this.frames = this.frames.filter(frame => time - frame.time < KEY_HISTORY_SECONDS);
+  const evidence = keyEvidence(frame);
+  if(evidence)this.frames.push({time,...evidence});
  }
 
  estimate(time, targetSeconds = 8) {
@@ -312,33 +348,58 @@ export class KeyTracker {
   const recentMusic = !!frames.length && time - frames.at(-1).time <= 2.5;
   if (seconds < targetSeconds || !recentMusic) return {seconds, recentMusic, candidates: []};
 
-  const chroma = Array(12).fill(0);
-  const bass = Array(12).fill(0);
-  let bassWeight = 0;
+  const totals=keyTotals();
   for (const frame of frames) {
    const weight = 1 - .65 * (time - frame.time) / windowSeconds;
-   frame.pitches.forEach((strength, pitch) => chroma[pitch] += strength * weight);
-   if (frame.bass !== null) {
-    bass[frame.bass % 12] += weight;
-    bassWeight += weight;
-   }
+   addKeyEvidence(totals,frame,KEY_FRAME_SECONDS,weight);
   }
-  // A held chord or a few repeated notes rarely establish a key.
-  const strongest = Math.max(...chroma);
-  if (chroma.filter(strength => strength >= strongest * .18).length < 5) {
-   return {seconds, recentMusic, candidates: []};
-  }
-
-  const pitches = centeredUnit(chroma);
-  const ranked = KEY_CANDIDATES.map(({root, mode, weights}) => {
-   const correlation = pitches.reduce((sum, strength, pitch) => sum + strength * weights[pitch], 0);
-   const tonicInBass = bassWeight ? bass[root] / bassWeight : 0;
-   return {root, mode, score: correlation + .23 * tonicInBass};
-  }).sort((a, b) => b.score - a.score);
-  const best = ranked[0];
-  const candidates = best.score >= .64 ? ranked.filter(key => best.score - key.score <= .11).slice(0, 3) : [];
-  return {seconds, recentMusic, candidates};
+  return {seconds,recentMusic,candidates:closestKeyCandidates(rankKeyEvidence(totals))};
  }
+}
+
+export function analyzeWholeSong(samples, gate = -56, reportProgress = () => {}) {
+ const rate=KEY_FILE_SAMPLE_RATE, detector=new Detector(8192,rate);
+ const step=6144, sectionSeconds=20, duration=samples.length/rate;
+ const endOffset=samples.length-detector.size;
+ const frameCount=endOffset<0?0:Math.ceil(endOffset/step)+1;
+ const totals=keyTotals();
+ const sections=Array.from({length:Math.ceil(duration/sectionSeconds)},keyTotals);
+ let reported=-1;
+
+ for(let index=0;index<frameCount;index++){
+  const offset=frameCount===1?0:Math.round(index*endOffset/(frameCount-1));
+  const frame=detector.analyze(samples.subarray(offset,offset+detector.size),gate,{keyMode:true});
+  const evidence=keyEvidence(frame);
+  if(evidence){
+   const seconds=duration/frameCount;
+   const section=Math.floor((offset+detector.size/2)/rate/sectionSeconds);
+   addKeyEvidence(totals,evidence,seconds);
+   addKeyEvidence(sections[section],evidence,seconds);
+  }
+  if(endOffset>0){
+   const progress=Math.floor(offset/endOffset*100);
+   if(progress>reported){reportProgress(progress);reported=progress;}
+  }
+ }
+ if(reported<100)reportProgress(100);
+ const candidates=totals.seconds>=8?closestKeyCandidates(rankKeyEvidence(totals)):[];
+ const main=candidates[0];
+ const changes=[];
+ sections.forEach((section,index)=>{
+  if(section.seconds<12)return;
+  const [first,second]=rankKeyEvidence(section);
+  if(!first||first.score<.70||first.score-second.score<.10)return;
+  if(main?.root===first.root&&main.mode===first.mode)return;
+
+  const start=index*sectionSeconds, end=Math.min(duration,start+sectionSeconds);
+  const previous=changes.at(-1);
+  if(previous?.end===start&&previous.root===first.root&&previous.mode===first.mode){
+   previous.end=end;
+  }else{
+   changes.push({start,end,root:first.root,mode:first.mode});
+  }
+ });
+ return {duration,candidates,changes};
 }
 
 export function guitarVoicing(chord,tuning=[40,45,50,55,59,64]){

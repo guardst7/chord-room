@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,chordsInKey,scaleHarmony,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -17,6 +17,9 @@ let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenN
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
 let pinnedKey=null,lastChordSet='',libraryChordSpelling=null;
+let keyFileJob=null,keyFileResult=null,keyFilePinned=null,lastFileChanges='';
+const pickFileMessage='Choose an audio file, then select Analyze whole song.';
+let keyFileMessage=pickFileMessage;
 let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 let scaleAnimationFrame=null,highlightedScaleNote=null;
@@ -63,7 +66,8 @@ function listeningPrompt(){
 function showMode(){
  const listening=mode==='live';
  const deviceSelected=selectedAudioInput()==='device';
- $('state').textContent=listening?'LISTENING':mode==='demo'?'DEMO AUDIO':deviceSelected?'AUDIO OFF':'MIC OFF';
+ const fileSelected=tab==='key'&&usingKeyFile();
+ $('state').textContent=fileSelected?(keyFileJob?'ANALYZING':'AUDIO FILE'):listening?'LISTENING':mode==='demo'?'DEMO AUDIO':deviceSelected?'AUDIO OFF':'MIC OFF';
  $('state').className='state '+(listening?'live':mode==='demo'?'demo':'');
  $('start').replaceChildren(make('span','mic-icon',listening?'■':'◉'),document.createTextNode(listening?'Stop listening':'Start listening'));
  $('key-start').textContent=listening&&tab==='key'?'Stop listening':'Start listening';
@@ -203,16 +207,20 @@ function renderChordChoices(listId,chords){
 }
 
 function renderKeyChords(){
- const key=pinnedKey??keyCandidates[0];
+ const file=usingKeyFile();
+ const pinned=file?keyFilePinned:pinnedKey;
+ const key=pinned??visibleKeyCandidates()[0];
  $('key-chords').classList.toggle('hidden',!key);
  if(!key)return;
 
  const name=keyName(key);
- const isPinned=Boolean(pinnedKey);
- const followLabel=isPinned?'Follow detected key':'Pin this key';
+ const isPinned=Boolean(pinned);
+ const follow=$('key-follow');
+ const followLabel=file?(keyFileResult?.candidates.length?'Show main key':'Clear key selection'):isPinned?'Follow detected key':'Pin this key';
+ follow.classList.toggle('hidden',file&&!isPinned);
  const scaleName=key.mode==='minor'?name.replace(' minor',' natural minor'):name;
- const summary=`${scaleName} · ${isPinned?'Pinned':'Following the estimate'}`;
- if($('key-follow').textContent!==followLabel)$('key-follow').textContent=followLabel;
+ const summary=`${scaleName} · ${isPinned?(file?'Selected':'Pinned'):file?'Whole song':'Following the estimate'}`;
+ if(follow.textContent!==followLabel)follow.textContent=followLabel;
  if($('key-chords-summary').textContent!==summary)$('key-chords-summary').textContent=summary;
  if(lastChordSet===name)return;
  lastChordSet=name;
@@ -220,21 +228,28 @@ function renderKeyChords(){
  renderChordChoices('key-chord-list',chordsInKey(key,flats));
 }
 
+function usingKeyFile(){return $('key-input').value==='file';}
+function visibleKeyCandidates(){return usingKeyFile()?(keyFileResult?.candidates??[]):keyCandidates;}
+function selectKeyToExplore(key){
+ if(usingKeyFile())keyFilePinned=key;
+ else pinnedKey=key;
+ renderKeyResult();
+}
+
 function renderKeyResult(){
- const names=keyCandidates.map(keyName);
+ const candidates=visibleKeyCandidates();
+ const selected=usingKeyFile()?keyFilePinned:pinnedKey;
+ const names=candidates.map(keyName);
  const signature=names.join('|');
  if(signature!==lastKeyResult){
   lastKeyResult=signature;
   $('key-name').textContent=names[0]??'—';
-  const options=keyCandidates.slice(1).map((key,index)=>{
+  const options=candidates.slice(1).map((key,index)=>{
    const item=make('li');
    const button=make('button','alternative key-option',names[index+1]);
    button.type='button';
    button.setAttribute('aria-label',`Explore chords in ${names[index+1]}`);
-   button.onclick=()=>{
-    pinnedKey=key;
-    renderKeyResult();
-   };
+   button.onclick=()=>selectKeyToExplore(key);
    item.append(button);
    return item;
   });
@@ -242,11 +257,34 @@ function renderKeyResult(){
   $('key-alternatives').classList.toggle('hidden',names.length<2);
  }
  Array.from($('key-options').children).forEach((item,index)=>{
-  const key=keyCandidates[index+1];
-  const selected=pinnedKey?.root===key.root&&pinnedKey.mode===key.mode;
-  item.firstElementChild.setAttribute('aria-pressed',String(selected));
+  const key=candidates[index+1];
+  item.firstElementChild.setAttribute('aria-pressed',String(selected?.root===key.root&&selected.mode===key.mode));
  });
  renderKeyChords();
+ renderFileKeyChanges();
+}
+
+function timeLabel(seconds){
+ const whole=Math.floor(seconds);
+ return Math.floor(whole/60)+':'+String(whole%60).padStart(2,'0');
+}
+
+function renderFileKeyChanges(){
+ const changes=usingKeyFile()?(keyFileResult?.changes??[]):[];
+ $('key-file-changes').classList.toggle('hidden',!changes.length);
+ const labels=changes.map(key=>`${timeLabel(key.start)}–${timeLabel(key.end)} · ${keyName(key)}`);
+ const signature=labels.join('|');
+ if(signature===lastFileChanges)return;
+ lastFileChanges=signature;
+ const list=changes.map((key,index)=>{
+  const item=make('li');
+  const button=make('button','alternative key-option',labels[index]);
+  button.type='button';
+  button.onclick=()=>selectKeyToExplore(key);
+  item.append(button);
+  return item;
+ });
+ $('key-file-change-list').replaceChildren(...list);
 }
 
 function showKeyStatus(label,message){
@@ -258,6 +296,106 @@ function showAudioInput(panel){
  const deviceSelected=$(`${panel}-input`).value==='device';
  $(`${panel}-input-label`).textContent=deviceSelected?'DEVICE AUDIO INPUT':'MICROPHONE INPUT';
  $(`${panel}-device-help`).classList.toggle('hidden',!deviceSelected);
+ if(panel==='key'){
+  const file=usingKeyFile();
+  for(const id of ['key-live-signal','key-start','key-duration-field','key-help'])$(id).classList.toggle('hidden',file);
+  $('key-file-controls').classList.toggle('hidden',!file);
+ }
+}
+
+function updateFileKeyControls(){
+ const button=$('key-file-start');
+ button.textContent=keyFileJob?'Cancel analysis':'Analyze whole song';
+ button.disabled=!keyFileJob&&!$('key-file').files.length;
+ if(tab==='key'&&usingKeyFile()){
+  showMode();
+  showKeyStatus(keyFileResult?.candidates.length?'Likely main key':'Whole song analysis',keyFileMessage);
+ }
+}
+
+function endFileKeyJob(message){
+ keyFileJob?.worker?.terminate();
+ keyFileJob=null;
+ keyFileMessage=message;
+ $('key-file-progress').classList.add('hidden');
+ updateFileKeyControls();
+}
+
+async function decodeSongFile(file,job){
+ const bytes=await file.arrayBuffer();
+ if(keyFileJob!==job)return null;
+ const offline=new OfflineAudioContext(1,1,KEY_FILE_SAMPLE_RATE);
+ const decoded=await offline.decodeAudioData(bytes);
+ if(keyFileJob!==job)return null;
+ if(decoded.duration>15*60)throw new Error('Choose a track that is 15 minutes or shorter.');
+
+ const samples=new Float32Array(decoded.length);
+ for(let channel=0;channel<decoded.numberOfChannels;channel++){
+  const data=decoded.getChannelData(channel);
+  for(let index=0;index<samples.length;index++)samples[index]+=data[index]/decoded.numberOfChannels;
+ }
+ return samples;
+}
+
+async function analyzeKeyFile(){
+ if(keyFileJob){
+  endFileKeyJob('Analysis canceled. Choose Analyze whole song to try again.');
+  return;
+ }
+ const file=$('key-file').files[0];
+ if(!file)return;
+ showError('');
+ if(typeof OfflineAudioContext==='undefined'){
+  showError('This browser cannot analyze audio files. Try a current browser or select a live audio source.');
+  return;
+ }
+ if(!file.size||file.size>64*1024*1024){
+  showError('Choose a nonempty audio file no larger than 64 MB.');
+  return;
+ }
+
+ const job={worker:null};
+ keyFileJob=job;
+ keyFileResult=null;
+ keyFilePinned=null;
+ keyFileMessage='Reading audio file…';
+ renderKeyResult();
+ updateFileKeyControls();
+ const progress=$('key-file-progress');
+ progress.removeAttribute('value');
+ progress.classList.remove('hidden');
+
+ try{
+  const samples=await decodeSongFile(file,job);
+  if(keyFileJob!==job)return;
+  const scanner=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
+  job.worker=scanner;
+  keyFileMessage='Analyzing the whole song…';
+  progress.value=0;
+  updateFileKeyControls();
+  const fail=message=>{
+   if(keyFileJob!==job)return;
+   endFileKeyJob('Choose an audio file to try again.');
+   showError(message);
+  };
+  scanner.onerror=()=>fail('The audio scanner could not start. Reload Chordroom and try again.');
+  scanner.onmessage=({data})=>{
+   if(keyFileJob!==job)return;
+   if(data.error){fail(data.error);return;}
+   if(data.progress!==undefined){progress.value=data.progress;return;}
+   keyFileResult=data.wholeSong;
+   const summary=keyFileResult.candidates.length
+    ? 'Explore the chords in the detected key below.'
+    : 'No clear main key. Try a file with more sustained melody or chords.';
+   endFileKeyJob(`Analyzed ${timeLabel(keyFileResult.duration)}. ${summary}`);
+   renderKeyResult();
+  };
+  scanner.postMessage({wholeSong:true,samples,gate:Number($('gate').value)},[samples.buffer]);
+ }catch(error){
+  if(keyFileJob!==job)return;
+  endFileKeyJob('Choose an audio file to try again.');
+  showError(error.name==='EncodingError'?'Your browser couldn’t decode this file. Try an MP3 or WAV.':error.message||'Could not read this audio file.');
+ }
 }
 
 function updateKeyReading({db,peak,keyEstimate}){
@@ -666,6 +804,7 @@ async function playScalePreview(){
 const tabs=['listen','library','scales','key','tuner'];
 function setTab(next){
  if(next===tab)return;
+ if(keyFileJob)endFileKeyJob('Analysis canceled when you switched tabs. Choose Analyze whole song to try again.');
  if(mode!=='off'||starting)stop('Listening stopped when you switched tabs.');
  if(tab==='library')stopChordPreview();
  if(tab==='scales')stopScalePreview();
@@ -685,7 +824,10 @@ function setTab(next){
  if(next==='listen')resetReading(listeningPrompt());
  if(next==='library')library();
  if(next==='scales')renderScale();
- if(next==='key')renderKeyResult();
+ if(next==='key'){
+  renderKeyResult();
+  if(usingKeyFile())updateFileKeyControls();
+ }
  if(next==='tuner'){
   populateTunerTargets();
   resetTuner('Start tuning, then pluck one open string.');
@@ -709,9 +851,21 @@ for(const id of ['library-root','library-quality']){
 }
 $('library-play').onclick=playChordPreview;
 $('key-follow').onclick=()=>{
- pinnedKey=pinnedKey?null:keyCandidates[0];
+ if(usingKeyFile()){
+  selectKeyToExplore(null);
+  $('key-file-start').focus();
+ }else{
+  selectKeyToExplore(pinnedKey?null:keyCandidates[0]);
+  if(!pinnedKey&&!keyCandidates.length)$('key-start').focus();
+ }
+};
+$('key-file-start').onclick=analyzeKeyFile;
+$('key-file').onchange=()=>{
+ keyFileResult=null;
+ keyFilePinned=null;
+ endFileKeyJob(pickFileMessage);
+ showError('');
  renderKeyResult();
- if(!pinnedKey&&!keyCandidates.length)$('key-start').focus();
 };
 $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
 $('start').onclick=startListening;$('key-start').onclick=startListening;$('demo').onclick=demo;
@@ -721,8 +875,13 @@ for(const [inputTab,panel] of [['listen','chord'],['key','key']]){
  $(`${panel}-input`).onchange=()=>{
   showAudioInput(panel);
   if(tab!==inputTab)return;
+  if(panel==='key'&&keyFileJob)endFileKeyJob('Analysis canceled. Choose Analyze whole song to try again.');
   stop(listeningPrompt());
   showError('');
+  if(panel==='key'){
+   renderKeyResult();
+   if(usingKeyFile())updateFileKeyControls();
+  }
  };
 }
 $('key-duration').onchange=()=>{
@@ -770,5 +929,9 @@ document.addEventListener('visibilitychange',()=>{
  if(previewSource)stopChordPreview();
  if(scaleContext)stopScalePreview();
 });
-window.addEventListener('pagehide',()=>{stop();stopChordPreview();stopScalePreview();});
+window.addEventListener('pagehide',()=>{
+ if(keyFileJob)endFileKeyJob('Analysis canceled. Choose Analyze whole song to try again.');
+ stop();stopChordPreview();stopScalePreview();
+ if(tab==='key'&&usingKeyFile())updateFileKeyControls();
+});
 renderHistory();drawDiagram(null);showMode();showAudioInput('chord');showAudioInput('key');

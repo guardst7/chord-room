@@ -97,6 +97,22 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .scale-harmony p {margin:0;font-size:.875rem}
 .key-meter {height:5px;margin-top:10px}
 .key-help {padding:0 26px;margin:0 0 24px}
+.key-file-controls {display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:0 26px 24px}
+.key-file-controls label {margin:0;flex:1 1 230px;min-width:0}
+.key-file-controls input {display:block;width:100%;margin-top:8px;color:var(--ink)}
+.key-file-controls input::file-selector-button {
+  margin-right:8px;
+  padding:8px 10px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:#223129;
+  color:var(--ink);
+  font:inherit;
+  cursor:pointer;
+}
+.key-file-controls p {flex:1 0 100%;margin:0;font-size:.875rem}
+.key-file-progress {width:100%;accent-color:var(--accent)}
+#key-file-changes .key-options {justify-content:flex-start}
 .key-transport,.chord-transport {flex-wrap:wrap}
 .audio-controls {display:flex;flex-wrap:wrap;gap:12px;margin-left:auto}
 .audio-controls label {margin:0}

@@ -1,10 +1,15 @@
-import {Detector, KeyTracker, detectTunerPitch} from './engine.js?v=CHORDROOM_RELEASE';
+import {Detector, KeyTracker, detectTunerPitch, analyzeWholeSong} from './engine.js?v=CHORDROOM_RELEASE';
 const detector=new Detector();
 let keySession;
 let keyTracker;
 let nextKeyEstimate;
 self.onmessage=({data})=>{
  try {
+  if (data.wholeSong) {
+   const result=analyzeWholeSong(data.samples,data.gate,progress=>self.postMessage({progress}));
+   self.postMessage({wholeSong:result});
+   return;
+  }
   if (data.tuner) {
    self.postMessage({id:data.id, tunerPitch:detectTunerPitch(data.samples, data.gate)});
    return;
@@ -30,5 +35,5 @@ self.onmessage=({data})=>{
   }
   self.postMessage(result);
  }
- catch{self.postMessage({id:data.id,error:'Audio analysis failed. Stop listening and try again.'});}
+ catch{self.postMessage({id:data.id,error:data.wholeSong?'Could not analyze this audio file. Try another file.':'Audio analysis failed. Stop listening and try again.'});}
 };

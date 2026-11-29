@@ -60,7 +60,7 @@
         <ul id="key-options" class="key-options"></ul>
        </div>
       </div>
-      <div class="signal-area">
+      <div id="key-live-signal" class="signal-area">
        <div class="signal-heading"><span id="key-input-label">MICROPHONE INPUT</span><span id="key-level">No input</span></div>
        <div class="meter key-meter" aria-hidden="true"><i id="key-meter-fill"></i></div>
       </div>
@@ -71,9 +71,10 @@
          <select id="key-input" aria-describedby="key-device-help">
           <option value="microphone">Microphone</option>
           <option value="device">Device audio</option>
+          <option value="file">Audio file</option>
          </select>
         </label>
-        <label>Listening time
+        <label id="key-duration-field">Listening time
          <select id="key-duration" aria-describedby="key-help">
           <option value="8">8 seconds</option>
           <option value="20">20 seconds</option>
@@ -86,6 +87,19 @@
       <div id="key-error" class="error hidden" role="alert"></div>
       <p id="key-device-help" class="key-help muted hidden">In desktop Chrome or Edge, choose the music tab and turn on tab audio. For a desktop music player, choose the entire screen and turn on system audio if offered. Chordroom uses only the audio. You can switch to the music tab while listening.</p>
       <p id="key-help" class="key-help muted">Play a section with several notes or chords. The finder estimates major and minor keys. Choose a longer listening time if the key is unclear. The estimate follows the recent music until you stop.</p>
+      <div id="key-file-controls" class="key-file-controls hidden">
+       <label>Choose an audio file
+        <input id="key-file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" aria-describedby="key-file-help">
+       </label>
+       <button id="key-file-start" class="primary" type="button" disabled>Analyze whole song</button>
+       <progress id="key-file-progress" class="key-file-progress hidden" max="100" aria-label="Whole song analysis progress"></progress>
+       <p id="key-file-help" class="muted">Analyze a track without playing or uploading it. Choose an MP3 or another supported audio file up to 64 MB and 15 minutes.</p>
+      </div>
+      <section id="key-file-changes" class="key-chords hidden" aria-labelledby="key-file-changes-heading">
+       <h3 id="key-file-changes-heading">Possible key changes</h3>
+       <p class="muted">These approximate sections matched another key. Choose one to explore its chords.</p>
+       <ul id="key-file-change-list" class="key-options"></ul>
+      </section>
       <section id="key-chords" class="key-chords hidden" aria-labelledby="key-chords-heading">
        <div class="key-chords-header">
         <div>
