@@ -1,7 +1,8 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,scaleKeySignature,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,STANDARD_GUITAR_TUNING,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,scaleKeySignature,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 import {createFretMap} from './fret-map.js?v=CHORDROOM_RELEASE';
 import {createCapoHelper} from './capo.js?v=CHORDROOM_RELEASE';
 import {createCircleOfFifths} from './circle-of-fifths.js?v=CHORDROOM_RELEASE';
+import {guitarShapePitches,libraryGuitarShapes} from './guitar-shapes.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -14,8 +15,8 @@ $('install').onclick=async()=>{
  installPrompt=null;
  if(outcome==='accepted')$('install').classList.add('hidden');
 };
-const tuningDefault=[40,45,50,55,59,64];
-let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,selectedLibraryChord=null,previewGeneration=0,scaleContext=null,scaleSource=null,scaleGeneration=0,selectedScale=null;
+let tuning=[...STANDARD_GUITAR_TUNING],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,previewGeneration=0,scaleContext=null,scaleSource=null,scaleGeneration=0,selectedScale=null;
+let selectedLibraryChord=null,libraryShapes=[],libraryShapeKey='';
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
@@ -655,21 +656,54 @@ function drawSignal(){
  for(let i=0;i<levels.length;i++){const h=mode==='off'?2:Math.max(2,levels[i]*45);c.fillStyle=mode==='demo'?'#e6ad7d':'#a9d8ba';c.globalAlpha=mode==='off'?.28:.35+.65*i/levels.length;c.beginPath();c.roundRect(i*w+1,35-h/2,Math.max(1,w-3),h,2);c.fill();}c.globalAlpha=1;
 }
 setInterval(drawSignal,85);drawSignal();
-function drawDiagram(chord,name=chord?chordName(chord,flats):'Find your shape'){
- const key=chord?`${chord.root}:${chord.suffix}:${chord.bass}:${tuning}:${flats}:${name}`:'empty';if(key===diagramKey)return;diagramKey=key;
- const voicing=chord?guitarVoicing(chord,tuning):null;
- $('voicing-name').textContent=name;
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 220 208');svg.setAttribute('role','img');svg.setAttribute('aria-label',voicing?`${name} guitar diagram. Frets low to high: ${voicing.frets.map(f=>f<0?'muted':f).join(', ')}`:'Empty guitar chord diagram');
+function renderGuitarDiagram(container,name,voicing){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 220 208');svg.setAttribute('role','img');
+ const frets=voicing?.frets??[],fingers=voicing?.fingers;
+ const description=frets.map((fret,index)=>{
+  if(fret<0)return 'muted';
+  if(fret===0)return 'open';
+  return `fret ${fret}${fingers?` with finger ${fingers[index]}`:''}`;
+ }).join(', ');
+ svg.setAttribute('aria-label',voicing?`${name} guitar diagram. Strings low to high: ${description}`:'Empty guitar chord diagram');
  const add=(tag,attrs,text)=>{const el=document.createElementNS(ns,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);if(text!=null)el.textContent=text;svg.append(el);};
- const frets=voicing?.frets||[-1,-1,-1,-1,-1,-1],positive=frets.filter(f=>f>0),base=positive.length&&Math.max(...positive)>4?Math.min(...positive):1;
+ const positive=frets.filter(fret=>fret>0),base=Math.max(...positive)>4?Math.min(...positive):1;
+ const stringX=string=>35+string*30;
+ const fretY=fret=>41+(fret-base+.5)*27;
  for(let f=0;f<=5;f++)add('line',{x1:35,y1:41+f*27,x2:185,y2:41+f*27,stroke:'#627568','stroke-width':f===0&&base===1?4:1});
  for(let s=0;s<6;s++){
-  const x=35+s*30;add('line',{x1:x,y1:41,x2:x,y2:176,stroke:'#627568','stroke-width':1.5-s*.15});
-  if(voicing){if(frets[s]<=0)add('text',{x,y:28,fill:'#a4b5aa','font-size':17,'text-anchor':'middle'},frets[s]<0?'×':'○');else{const y=41+(frets[s]-base+.5)*27;add('circle',{cx:x,cy:y,r:10,fill:'#b8e8c9'});add('text',{x,y:y+4,fill:'#14221b','font-size':11,'text-anchor':'middle'},frets[s]);}}
+  const x=stringX(s);
+  add('line',{x1:x,y1:41,x2:x,y2:176,stroke:'#627568','stroke-width':1.5-s*.15});
   add('text',{x,y:199,fill:'#a4b5aa','font-size':11,'text-anchor':'middle'},noteName(tuning[s],flats));
  }
+ if(fingers){
+  for(let finger=1;finger<=4;finger++){
+   const first=fingers.indexOf(finger),last=fingers.lastIndexOf(finger);
+   if(first<0||first===last)continue;
+   const y=fretY(frets[first]);
+   add('line',{x1:stringX(first),y1:y,x2:stringX(last),y2:y,stroke:'#b8e8c9','stroke-width':15,'stroke-linecap':'round'});
+  }
+ }
+ for(const [string,fret] of frets.entries()){
+  const x=stringX(string);
+  if(fret<=0){
+   add('text',{x,y:28,fill:'#a4b5aa','font-size':17,'text-anchor':'middle'},fret<0?'×':'○');
+   continue;
+  }
+  const y=fretY(fret);
+  add('circle',{cx:x,cy:y,r:10,fill:'#b8e8c9'});
+  add('text',{x,y:y+4,fill:'#14221b','font-size':11,'text-anchor':'middle'},fingers?.[string]??fret);
+ }
  if(base>1)add('text',{x:15,y:60,fill:'#a4b5aa','font-size':11,'text-anchor':'middle'},base+'fr');
- $('fretboard').replaceChildren(svg);
+ container.replaceChildren(svg);
+}
+function drawDiagram(chord,name=chord?chordName(chord,flats):'Find your shape'){
+ const key=chord?`${chord.root}:${chord.suffix}:${chord.bass}:${tuning}:${flats}:${name}`:'empty';
+ if(key===diagramKey)return;
+ diagramKey=key;
+ const voicing=chord?guitarVoicing(chord,tuning):null;
+ $('voicing-name').textContent=name;
+ renderGuitarDiagram($('fretboard'),name,voicing);
  $('voicing-caption').textContent=chord?(voicing?'One suggested shape · numbers are frets, ○ is open, × is muted.':'No full six-string shape found in this search. Try a partial voicing.'):'A possible fingering appears with your chord.';
  $('tuning-display').textContent=tuning.map(n=>noteName(n,flats)).join(' · ');
 }
@@ -681,27 +715,64 @@ function clearLibraryChordSpelling(){
 }
 function library(){
  const root=Number($('library-root').value),[suffix,quality,intervals]=QUALITIES[Number($('library-quality').value)];
- const chord={root,suffix,quality,pcs:intervals.map(i=>(i+root)%12)};
+ const chord={root,suffix,quality,bass:libraryChordSpelling?.bass,pcs:intervals.map(i=>(i+root)%12)};
  const name=libraryChordSpelling?.label??chordName(chord,flats);
  const names=libraryChordSpelling?.notes??chord.pcs.map(p=>noteName(p,flats));
  if(libraryChordSpelling)$('library-root').options[root].text=names[0];
- selectedLibraryChord=chord;stopChordPreview();$('library-audio-status').textContent='';
- $('library-name').textContent=name;$('library-notes').textContent=names.join(' · ');drawDiagram(chord,name);
- $('notes').replaceChildren(...names.map(note=>make('span','note-pill',note)));$('note-count').textContent=`${chord.pcs.length} template tones`;
- for(let i=0;i<12;i++)$('chroma').children[i].firstChild.firstChild.style.height=chord.pcs.includes(i)?'100%':'0';
- $('alternatives').replaceChildren(make('p','empty-copy','Return to Chord listener for audio-based alternatives.'));
+ selectedLibraryChord={...chord,name};
+ $('library-name').textContent=name;
+ $('library-notes').textContent=names.join(' · ');
+ const key=`${root}:${suffix}:${chord.bass}:${tuning}`;
+ if(key!==libraryShapeKey){
+  libraryShapeKey=key;
+  libraryShapes=libraryGuitarShapes(chord,tuning);
+  const other=$('library-other-shapes');
+  other.open=false;
+  other.classList.toggle('hidden',libraryShapes.length<2);
+  $('library-shape-options').replaceChildren(...libraryShapes.map((shape,index)=>{
+   const label=shape.name??'Generated shape';
+   const frets=shape.frets.map(fret=>fret<0?'×':fret).join(' ');
+   return new Option(`${index===0?'Default · ':''}${label} (${frets})`,index);
+  }));
+ }
+ updateLibraryShape();
+}
+function updateLibraryShape(){
+ stopChordPreview();
+ $('library-audio-status').textContent='';
+ const shape=libraryShapes[$('library-shape-options').selectedIndex];
+ const board=$('library-shape-board');
+ board.classList.toggle('hidden',!shape);
+ if(!shape){
+  board.replaceChildren();
+  $('library-shape-name').textContent='Chord tones';
+  $('library-shape-caption').textContent='No fingering found in this tuning. Play chord previews the chord tones.';
+  return;
+ }
+ const name=shape.name??'Generated shape';
+ $('library-shape-name').textContent=name;
+ renderGuitarDiagram(board,`${selectedLibraryChord.name}, ${name}`,shape);
+ const sounding=shape.frets.flatMap((fret,string)=>fret>=0?[6-string]:[]);
+ const first=sounding[0],last=sounding.at(-1);
+ const strum=sounding.length===6?'Strum all six strings.':sounding.length===first-last+1
+  ?`Strum strings ${first} through ${last}.`:`Play strings ${sounding.join(', ')}.`;
+ const bass=shape.bass===selectedLibraryChord.root?'':` ${noteName(shape.bass,flats)} is in the bass.`;
+ const numbers=shape.fingers?'Finger numbers run from 1 (index) to 4 (pinky).':'Numbers show frets.';
+ $('library-shape-caption').textContent=`${strum}${bass} ${numbers} ○ open, × muted.`;
 }
 function stopChordPreview(){
  previewGeneration++;
  if(previewSource){const playing=previewSource;previewSource=null;playing.onended=null;try{playing.stop();}catch{}playing.disconnect();}
  if(previewContext){const audio=previewContext;previewContext=null;audio.close().catch(()=>{});}
- const button=$('library-play');if(button){button.textContent='Play chord';button.setAttribute('aria-pressed','false');}
+ const button=$('library-play');if(button){button.disabled=false;button.textContent='Play chord';button.setAttribute('aria-pressed','false');}
 }
 async function playChordPreview(){
  if(previewSource){stopChordPreview();return;}
- const chord=selectedLibraryChord,voicing=chord&&guitarVoicing(chord,tuning);
+ const chord=selectedLibraryChord;
+ if(!chord)return;
+ const voicing=libraryShapes[$('library-shape-options').selectedIndex];
  const bass=40+((chord.bass??chord.root)-4+12)%12;
- const pitches=voicing?voicing.frets.flatMap((fret,string)=>fret<0?[]:[tuning[string]+fret]):chord.pcs.map(pc=>(pc-(chord.bass??chord.root)+12)%12).sort((a,b)=>a-b).map((interval,index)=>bass+interval+(index>=4?12:0));
+ const pitches=voicing?guitarShapePitches(voicing,tuning):chord.pcs.map(pc=>(pc-(chord.bass??chord.root)+12)%12).sort((a,b)=>a-b).map((interval,index)=>bass+interval+(index>=4?12:0));
  if(!pitches.length)return;
  const token=++previewGeneration,button=$('library-play');button.disabled=true;$('library-audio-status').textContent='';
  try{
@@ -711,8 +782,8 @@ async function playChordPreview(){
   const playback=audio.createBufferSource(),gain=audio.createGain();playback.buffer=buffer;gain.gain.value=.75;playback.connect(gain).connect(audio.destination);previewSource=playback;
   playback.onended=()=>{if(previewSource===playback)stopChordPreview();};
   button.textContent='Stop preview';button.setAttribute('aria-pressed','true');playback.start();
- }catch(error){stopChordPreview();$('library-audio-status').textContent='Preview could not start. Check your audio output and try again.';}
- finally{button.disabled=false;}
+ }catch(error){if(token===previewGeneration){stopChordPreview();$('library-audio-status').textContent='Preview could not start. Check your audio output and try again.';}}
+ finally{if(token===previewGeneration)button.disabled=false;}
 }
 function highlightScaleNote(note){
  if(note===highlightedScaleNote)return;
@@ -929,6 +1000,7 @@ function setTab(next){
   $(button.getAttribute('aria-controls')).classList.toggle('hidden',!selected);
  }
  const workspace=document.querySelector('.workspace');
+ workspace.classList.toggle('library-mode',next==='library');
  workspace.classList.toggle('scales-mode',next==='scales');
  workspace.classList.toggle('circle-mode',next==='circle');
  workspace.classList.toggle('key-mode',next==='key');
@@ -981,6 +1053,7 @@ for(const id of ['library-root','library-quality']){
  $(id).onchange=()=>{clearLibraryChordSpelling();library();};
 }
 $('library-play').onclick=playChordPreview;
+$('library-shape-options').onchange=updateLibraryShape;
 $('key-follow').onclick=()=>{
  if(usingKeyFile()){
   selectKeyToExplore(null);

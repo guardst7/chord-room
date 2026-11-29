@@ -434,26 +434,60 @@ export function analyzeWholeSong(samples, gate = -56, reportProgress = () => {})
  return {duration,candidates,changes};
 }
 
-export function guitarVoicing(chord,tuning=[40,45,50,55,59,64]){
- const allowed=new Set(chord.pcs);let best=null;
- for(let base=0;base<=10;base++){
-  const choices=tuning.map(n=>[-1,...Array.from({length:5},(_,i)=>base+i).filter(f=>f<=14&&allowed.has((n+f)%12))]);
+export const STANDARD_GUITAR_TUNING=[40,45,50,55,59,64];
+
+export function guitarVoicings(chord,tuning=STANDARD_GUITAR_TUNING,limit=1){
+ const allowed=new Set(chord.pcs);
+ if(allowed.size>tuning.length)return [];
+ const results=[];
+ const desiredBass=chord.bass??chord.root;
+ // Each fretted shape is visited only in the window that starts at its lowest fret.
+ for(let base=1;base<=14;base++){
+  const choices=tuning.map(note=>[-1,...Array.from({length:6},(_,index)=>index===0?0:base+index-1)
+   .filter(fret=>fret<=14&&allowed.has((note+fret)%12))]);
   const visit=(s,frets,mask,count,min,max)=>{
-   if(max-min>4)return;
-   if(s===6){
-    if(count<Math.min(chord.pcs.length,3))return;
-    const present=chord.pcs.filter(p=>mask&(1<<p)).length;if(present!==chord.pcs.length)return;
-    const sounding=frets.flatMap((f,i)=>f<0?[]:[tuning[i]+f]);
-    const bass=Math.min(...sounding)%12,desired=chord.bass??chord.root;
-    const fingered=frets.filter(f=>f>0),fingers=new Set(fingered).size;
+   if(s===tuning.length){
+    if(count<Math.min(allowed.size,3))return;
+    if(min===Infinity?base!==1:min!==base)return;
+    if(chord.pcs.some(pitch=>!(mask&(1<<pitch))))return;
+    const sounding=frets.flatMap((fret,index)=>fret<0?[]:[tuning[index]+fret]);
+    const bass=Math.min(...sounding)%12;
+    if(chord.bass!=null&&bass!==desiredBass)return;
+
+    // A single index barre can cover the lowest fret where it crosses only
+    // sounding strings at that fret or higher. Count the rest individually.
+    let fretted=0,barreRun=0,barreNotes=0,internalMutes=0;
+    const first=frets.findIndex(fret=>fret>=0),last=frets.findLastIndex(fret=>fret>=0);
+    for(let string=first;string<=last;string++){
+     const fret=frets[string];
+     if(fret<0)internalMutes++;
+     if(fret<=0)barreRun=0;
+     else{
+      fretted++;
+      if(fret===min)barreRun++;
+      barreNotes=Math.max(barreNotes,barreRun);
+     }
+    }
+    const barre=barreNotes>1;
+    const fingers=fretted-Math.max(0,barreNotes-1);
     if(fingers>4)return;
-    const score=frets.reduce((v,f)=>v+(f<0?2:f*.15),0)+(bass!==desired?7:0)+(max-min)*.7-count*.5;
-    if(!best||score<best.score)best={frets:[...frets],score,bass};return;
+    const span=fretted?max-min:0;
+    const score=(bass!==desiredBass?35:0)+fingers*.9+(barre?1.3:0)+span*1.2+
+     (fretted?min*.28:0)+internalMutes*2.8-count*.85;
+    if(results.length===limit&&score>=results.at(-1).score)return;
+    results.push({frets:[...frets],score,bass});
+    results.sort((a,b)=>a.score-b.score);
+    if(results.length>limit)results.pop();
+    return;
    }
    for(const f of choices[s])visit(s+1,[...frets,f],f<0?mask:mask|(1<<((tuning[s]+f)%12)),count+(f>=0),f>0?Math.min(min,f):min,f>0?Math.max(max,f):max);
-  };visit(0,[],0,0,99,0);
+  };visit(0,[],0,0,Infinity,0);
  }
- return best;
+ return results;
+}
+
+export function guitarVoicing(chord,tuning){
+ return guitarVoicings(chord,tuning)[0]??null;
 }
 
 export function synthesize(midis,{rate=12000,duration=2,noise=0,detune=0}={}){

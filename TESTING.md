@@ -8,7 +8,7 @@ Mark each check **Pass**, **Issue**, **Unavailable**, or **Skipped**. For device
 
 | Check | Try this | What to look for |
 | --- | --- | --- |
-| Chord library | Open G major and play the preview. | You see a guitar fingering and hear the chord. |
+| Chord library | Open G major, then try its four-finger and barre versions in **Other shapes**. Play each preview. | The default is `3 2 0 0 0 3` from low to high. Selecting another shape changes the diagram and plays that shape. |
 | Scale library | Open G major, play the scale, and scroll to the fretboard. | Note highlights move with playback. The signature shows F♯ on the treble and bass staves. String 1 is at the top of the fretboard. |
 | Circle of Fifths | Open **How to use the wheel**, then choose **Try G major on the wheel**. | The guide closes and the wheel selects G major, with E minor and F♯ shown. The scale button and chord choices open the expected library entries. |
 | Fret map | Open it in portrait, then turn your phone sideways. Tap a note and try **Build a chord**. | The board is upright on a narrow portrait screen. Notes play on tap, and chord mode can hold and play several notes. |

@@ -55,6 +55,7 @@ flowchart LR
 | [`dist/app.js`](dist/app.js) | Tab state, audio and playback lifecycle, results, library routing, and local history |
 | [`dist/capture.js`](dist/capture.js) | AudioWorklet capture, filtering, downsampling, and frame delivery |
 | [`dist/worker.js`](dist/worker.js) and [`dist/engine.js`](dist/engine.js) | Worker dispatch and shared analysis, theory, and synthesis |
+| [`dist/guitar-shapes.js`](dist/guitar-shapes.js) | Familiar standard-tuning fingerings, alternatives, and pitch mapping for the selected shape |
 | [`dist/circle-of-fifths.js`](dist/circle-of-fifths.js), [`dist/fret-map.js`](dist/fret-map.js), and [`dist/capo.js`](dist/capo.js) | Wheel and guitar guide interactions, interactive fretboard, and capo calculation and UI |
 | [`dist/manifest.webmanifest`](dist/manifest.webmanifest) and [`dist/service-worker.js`](dist/service-worker.js) | Installation metadata and offline app shell |
 | [`server.mjs`](server.mjs) and [`test/`](test/) | Local HTTP server and automated engine and capture tests |

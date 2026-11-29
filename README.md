@@ -9,7 +9,7 @@ Open the live app and choose a tool. For microphone input, allow access when you
 | Tool | What you can do |
 | --- | --- |
 | Chord listener | Identify chords through the microphone or from shared audio. See likely names, notes, and a suggested guitar fingering. |
-| Chord library | Look up a chord, see how to finger it, and hear it played. |
+| Chord library | Start with a familiar fingering and hear it played. Open **Other shapes** for variations, compact shapes, and barre chords. |
 | Scale library | Explore scales and modes, follow highlighted notes during playback, and see the fretboard, key signature, and chords where applicable. |
 | Circle of Fifths | Find relative keys and chords in a key. Open **How to use the wheel** for three guitar exercises. |
 | Key finder | Estimate the key from the mic, shared audio, or a local track. Use a longer listening time when the live estimate is unclear. |
