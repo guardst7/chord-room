@@ -111,6 +111,21 @@ export function createCircleOfFifths({openScale,renderChords}){
   const {position,mode}=selection;
   openScale(wheelButtons[mode][position].key.root,SCALES_BY_MODE[mode].id);
  });
+
+ const guide=get('guide');
+ const guideButton=get('guide-open');
+ guideButton.addEventListener('click',()=>{
+  guide.returnValue='';
+  guide.showModal();
+  guide.scrollTop=0;
+ });
+ get('guide-close').addEventListener('click',()=>guide.close());
+ get('guide-example').addEventListener('click',()=>guide.close('example'));
+ guide.addEventListener('close',()=>{
+  if(guide.returnValue==='example')select(MAJOR_ROOTS.indexOf(7),'major');
+  else guideButton.focus();
+ });
+
  render();
  return {setSpelling(useFlats){
   if(flats===useFlats)return;

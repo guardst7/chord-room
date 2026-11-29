@@ -392,7 +392,9 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .circle-mode aside {display:block}
 .circle-mode .settings-panel > :not(.section-head,label:has(#spelling)) {display:none}
 .circle-view {padding:28px 26px}
+.circle-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 .circle-view h2 {font:400 clamp(1.75rem,4vw,2.6rem) Georgia,serif}
+.circle-guide-open {min-height:44px;color:var(--accent)}
 .circle-view > p {margin:8px 0 22px;max-width:43rem}
 .circle-layout {
   display:grid;
@@ -429,6 +431,32 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .circle-details .preview-button {margin:8px 0 22px}
 .circle-details > h3 {font-size:1.05rem}
 .circle-details .chord-choice-list {margin-bottom:0}
+.circle-guide {
+  max-width:40rem;
+  max-height:calc(100% - 28px);
+  padding:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  line-height:1.55;
+}
+.circle-guide-header {
+  position:sticky;
+  top:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px clamp(15px,4vw,26px);
+  border-bottom:1px solid var(--line);
+  background:#1a2821;
+}
+.circle-guide-header h2 {font-size:clamp(1.35rem,4vw,1.9rem);line-height:1.2}
+.circle-guide-close {flex:0 0 44px;height:44px;padding:0;font-size:1.45rem;line-height:1}
+.circle-guide-body {display:grid;gap:17px;padding:18px clamp(15px,4vw,26px) 24px}
+.circle-guide-body p {margin:0}
+.circle-guide-body h3 {margin:0 0 3px;font-size:1.06rem}
+.circle-guide-body strong {color:var(--ink)}
+.circle-guide-body .preview-button {justify-self:start}
 @media(max-width:1250px) {
   .panel-top {height:auto;min-height:68px}
   .tabs {height:auto;gap:clamp(8px,2vw,20px);flex-wrap:wrap}
