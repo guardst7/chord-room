@@ -55,10 +55,10 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .key-options li {color:var(--ink)}
 .key-meter {height:5px;margin-top:10px}
 .key-help {padding:0 26px;margin:0 0 24px}
-.key-transport {flex-wrap:wrap}
-.key-controls {display:flex;flex-wrap:wrap;gap:12px;margin-left:auto}
-.key-controls label {margin:0}
-.key-controls select {margin-top:6px}
+.key-transport,.chord-transport {flex-wrap:wrap}
+.audio-controls {display:flex;flex-wrap:wrap;gap:12px;margin-left:auto}
+.audio-controls label {margin:0}
+.audio-controls select {margin-top:6px}
 .tuner-stage {
   padding:32px 24px 20px;
   text-align:center;
@@ -102,8 +102,8 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 }
 @media(max-width:540px) {
   .key-transport .primary {flex:1 0 100%}
-  .key-controls {flex:1 0 100%;margin-left:0}
-  .key-controls label {flex:1 1 120px}
+  .audio-controls {flex:1 0 100%;margin-left:0}
+  .audio-controls label {flex:1 1 120px}
   .tuner-transport > * {flex:1 0 100%}
   .tuner-transport label {margin-left:0}
 }

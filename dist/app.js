@@ -48,16 +48,28 @@ function showError(message){
  error.textContent=message;
  error.classList.toggle('hidden',!message);
 }
+function selectedAudioInput(){
+ if(tab==='listen')return $('chord-input').value;
+ if(tab==='key')return $('key-input').value;
+ return 'microphone';
+}
+function listeningPrompt(){
+ if(selectedAudioInput()==='device')return 'Start listening, then share the tab or system audio playing music.';
+ return tab==='key'
+  ? 'Start listening, then play music near your microphone.'
+  : 'Start listening, then play a chord into your microphone.';
+}
 function showMode(){
  const listening=mode==='live';
- const deviceSelected=tab==='key'&&$('key-input').value==='device';
+ const deviceSelected=selectedAudioInput()==='device';
  $('state').textContent=listening?'LISTENING':mode==='demo'?'DEMO AUDIO':deviceSelected?'AUDIO OFF':'MIC OFF';
  $('state').className='state '+(listening?'live':mode==='demo'?'demo':'');
  $('start').replaceChildren(make('span','mic-icon',listening?'■':'◉'),document.createTextNode(listening?'Stop listening':'Start listening'));
  $('key-start').textContent=listening&&tab==='key'?'Stop listening':'Start listening';
  $('tuner-start').textContent=listening&&tab==='tuner'?'Stop tuning':'Start tuning';
  $('demo').textContent=mode==='demo'?'Stop demo':'Try a demo';
- $('source-label').textContent=listening?'LISTENING TO YOUR MICROPHONE':mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
+ const liveSource=captureInput==='device'?'LISTENING TO DEVICE AUDIO':'LISTENING TO YOUR MICROPHONE';
+ $('source-label').textContent=listening?liveSource:mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
 }
 function resetReading(message){
  active=null;pending='';streak=0;lastGood=0;lastLevel=0;levels.fill(0);
@@ -181,10 +193,10 @@ function showKeyStatus(label,message){
  if($('key-status').textContent!==message)$('key-status').textContent=message;
 }
 
-function showKeyInput(){
- const deviceSelected=$('key-input').value==='device';
- $('key-input-label').textContent=deviceSelected?'DEVICE AUDIO INPUT':'MICROPHONE INPUT';
- $('key-device-help').classList.toggle('hidden',!deviceSelected);
+function showAudioInput(panel){
+ const deviceSelected=$(`${panel}-input`).value==='device';
+ $(`${panel}-input-label`).textContent=deviceSelected?'DEVICE AUDIO INPUT':'MICROPHONE INPUT';
+ $(`${panel}-device-help`).classList.toggle('hidden',!deviceSelected);
 }
 
 function updateKeyReading({db,peak,keyEstimate}){
@@ -236,10 +248,26 @@ worker.onmessage=({data})=>{
  if(!notes.length)$('notes').append(make('span','empty-copy','Waiting for pitched sound.'));
  $('note-count').textContent=notes.length?`${notes.length} estimated pitches`:'Waiting for sound';
  const best=candidates[0],clear=best&&best.similarity>=.79&&best.missing===0&&tonality>.58;
+ const deviceAudio=captureInput==='device';
+ const quiet=db<Number($('gate').value);
+ const clippingMessage=deviceAudio?'Shared audio is clipping. Try lowering the volume in the player.':'Input is clipping. Move the guitar farther from the mic.';
  if(!clear){
   pending='';streak=0;
-  if(performance.now()-lastGood>900){active=null;$('chord').textContent='—';$('quality').textContent=notes.length===1?'One note. Try a chord.':db<Number($('gate').value)?'Let’s hear your guitar.':'Finding the harmony…';$('confidence').classList.add('hidden');$('alternatives').replaceChildren(make('p','empty-copy','No clear chord match yet.'));drawDiagram(null);}
-  $('status').textContent=peak>.98?'Input is clipping. Move the guitar farther from the mic.':db<Number($('gate').value)?'Play a chord and let it ring.':notes.length===1?'A chord needs at least two distinct notes.':'Try a cleaner strum, or lower nearby music.';return;
+  if(performance.now()-lastGood>900){
+   active=null;
+   $('chord').textContent='—';
+   $('quality').textContent=quiet
+    ? (deviceAudio?'Waiting for shared audio.':'Let’s hear your guitar.')
+    : notes.length===1?'One note. Try a chord.':'Finding the harmony…';
+   $('confidence').classList.add('hidden');
+   $('alternatives').replaceChildren(make('p','empty-copy','No clear chord match yet.'));
+   drawDiagram(null);
+  }
+  if(peak>.98)$('status').textContent=clippingMessage;
+  else if(quiet)$('status').textContent=deviceAudio?'Play music from the source you shared.':'Play a chord and let it ring.';
+  else if(notes.length===1)$('status').textContent='A chord needs at least two distinct notes.';
+  else $('status').textContent=deviceAudio?'Try a passage with clearer chords.':'Try a cleaner strum, or lower nearby music.';
+  return;
  }
  const key=`${best.root}:${best.suffix}:${best.bass}`;
  if(key===pending)streak++;else{pending=key;streak=1;}
@@ -249,12 +277,12 @@ worker.onmessage=({data})=>{
  $('chord').textContent=name;$('chord').classList.toggle('long',name.length>5);$('quality').textContent=best.quality+(best.bass!=null&&best.bass!==best.root?' · '+noteName(best.bass,flats)+' in the bass':'');
  const match=Math.min(99,Math.round(best.similarity*tonality*100));$('confidence').classList.remove('hidden');$('confidence-value').textContent=`${match}%`;$('confidence-fill').style.width=`${match}%`;
  const ambiguous=candidates[1]&&best.score-candidates[1].score<.04;
- $('status').textContent=peak>.98?'Input is clipping. Move a little farther from the mic.':mode==='demo'?'Demo sound is running through the live analysis engine.':ambiguous?'More than one name fits. See other possibilities below.':'A clear match. Keep playing.';
+ $('status').textContent=peak>.98?clippingMessage:mode==='demo'?'Demo sound is running through the live analysis engine.':ambiguous?'More than one name fits. See other possibilities below.':deviceAudio?'A clear match in the shared audio.':'A clear match. Keep playing.';
  $('alternatives').replaceChildren();
  for(const alt of candidates.slice(1,4)){const el=make('div','alternative');el.append(make('strong','',chordName(alt,flats)),make('span','',Math.round(alt.similarity*100)+'% fit'+(alt.missing?' · missing tone':'')));$('alternatives').append(el);}
  drawDiagram(best);if(mode==='live')record(best,notes);
 };
-async function stop(message=tab==='key'?'Listening stopped. Start listening when you’re ready.':'Microphone off. Start listening when you’re ready.'){
+async function stop(message='Listening stopped. Start again when you’re ready.'){
  generation++;mode='off';starting=false;captureInput=null;busy=false;clearTimeout(demoTimer);demoTimer=null;
  if(capture){capture.port.onmessage=null;capture.disconnect();capture=null;}if(source){source.disconnect();source=null;}if(silent){silent.disconnect();silent=null;}
  if(stream){for(const track of stream.getTracks())track.stop();stream=null;}
@@ -305,7 +333,7 @@ async function startListening(){
  if(mode==='live'){await stop();return;}
  const findingKey=tab==='key';
  const findingPitch=tab==='tuner';
- const input=findingKey?$('key-input').value:'microphone';
+ const input=selectedAudioInput();
  const sharingDevice=input==='device';
  showError('');
  stop();
@@ -325,7 +353,7 @@ async function startListening(){
   resetTuner(permissionMessage);
   $('tuner-start').textContent='Cancel request';
  }else{
-  $('start').textContent='Cancel microphone request';
+  $('start').textContent='Cancel request';
   $('status').textContent=permissionMessage;
  }
  $('state').textContent='CONNECTING';
@@ -378,7 +406,7 @@ async function startListening(){
    showKeyStatus('Key estimate',music+' The first estimate needs a few seconds.');
   }
   else if(findingPitch)resetTuner('Pluck one open string and let it ring.');
-  else resetReading('Play a chord and let it ring briefly.');
+  else resetReading(sharingDevice?'Play music from the source you shared.':'Play a chord and let it ring briefly.');
  }catch(error){
   if(request===generation){
    stop();
@@ -572,7 +600,7 @@ function setTab(next){
  workspace.classList.toggle('key-mode',next==='key');
  workspace.classList.toggle('tuner-mode',next==='tuner');
  showMode();
- if(next==='listen')resetReading('Start listening, then play a chord into your microphone.');
+ if(next==='listen')resetReading(listeningPrompt());
  if(next==='library')library();
  if(next==='scales')renderScale();
  if(next==='key')renderKeyResult();
@@ -600,15 +628,14 @@ $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('sca
 $('start').onclick=startListening;$('key-start').onclick=startListening;$('demo').onclick=demo;
 $('tuner-start').onclick=startListening;
 $('tuner-target').onchange=renderTuner;
-$('key-input').onchange=()=>{
- if(tab!=='key')return;
- const prompt=$('key-input').value==='device'
-  ? 'Start listening, then share the tab or system audio playing music.'
-  : 'Start listening, then play music near your microphone.';
- stop(prompt);
- showError('');
- showKeyInput();
-};
+for(const [inputTab,panel] of [['listen','chord'],['key','key']]){
+ $(`${panel}-input`).onchange=()=>{
+  showAudioInput(panel);
+  if(tab!==inputTab)return;
+  stop(listeningPrompt());
+  showError('');
+ };
+}
 $('key-duration').onchange=()=>{
  if(mode==='live'&&tab==='key'){
   showKeyStatus(keyCandidates.length?'Last estimate':'Key estimate','Updating the listening time…');
@@ -655,4 +682,4 @@ document.addEventListener('visibilitychange',()=>{
  if(scaleContext)stopScalePreview();
 });
 window.addEventListener('pagehide',()=>{stop();stopChordPreview();stopScalePreview();});
-renderHistory();drawDiagram(null);showMode();showKeyInput();
+renderHistory();drawDiagram(null);showMode();showAudioInput('chord');showAudioInput('key');
