@@ -18,6 +18,7 @@ let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
 let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
+let scaleAnimationFrame=null,highlightedScaleNote=null;
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -463,11 +464,37 @@ async function playChordPreview(){
  }catch(error){stopChordPreview();$('library-audio-status').textContent='Preview could not start. Check your audio output and try again.';}
  finally{button.disabled=false;}
 }
+function highlightScaleNote(note){
+ if(note===highlightedScaleNote)return;
+ highlightedScaleNote?.classList.remove('is-playing');
+ highlightedScaleNote=note;
+ highlightedScaleNote?.classList.add('is-playing');
+}
+
+function followScalePlayback(audio,playback,startTime,noteInterval){
+ const notes=$('scale-notes').children;
+ const update=()=>{
+  if(scaleSource!==playback)return;
+  const elapsed=audio.currentTime-startTime;
+  const index=Math.floor(elapsed/noteInterval);
+  // The last sound is the root again, one octave higher.
+  highlightScaleNote(index>=0&&index<=notes.length?notes[index%notes.length]:null);
+  scaleAnimationFrame=requestAnimationFrame(update);
+ };
+ scaleAnimationFrame=requestAnimationFrame(update);
+}
+
 function stopScalePreview(){
  scaleGeneration++;
+ if(scaleAnimationFrame!==null){
+  cancelAnimationFrame(scaleAnimationFrame);
+  scaleAnimationFrame=null;
+ }
+ highlightScaleNote(null);
  if(scaleSource){const playing=scaleSource;scaleSource=null;playing.onended=null;try{playing.stop();}catch{}playing.disconnect();}
  if(scaleContext){const audio=scaleContext;scaleContext=null;audio.close().catch(()=>{});}
- const button=$('scale-play');if(button){button.textContent='Play scale';button.setAttribute('aria-pressed','false');}
+ const button=$('scale-play');
+ button.disabled=false;button.textContent='Play scale';button.setAttribute('aria-pressed','false');
 }
 function renderScaleBoard(scale){
  const board=$('scale-board'),offsets=scale.intervals;board.replaceChildren();
@@ -513,9 +540,18 @@ async function playScalePreview(){
   const buffer=audio.createBuffer(1,samples.length,rate);buffer.copyToChannel(samples,0);
   const playback=audio.createBufferSource(),gain=audio.createGain();playback.buffer=buffer;gain.gain.value=.8;playback.connect(gain).connect(audio.destination);scaleSource=playback;
   playback.onended=()=>{if(scaleSource===playback)stopScalePreview();};
-  button.textContent='Stop scale';button.setAttribute('aria-pressed','true');playback.start();
- }catch(error){stopScalePreview();$('scale-audio-status').textContent='Scale preview could not start. Check your audio output and try again.';}
- finally{button.disabled=false;}
+  const startTime=audio.currentTime;
+  playback.start(startTime);
+  followScalePlayback(audio,playback,startTime,spacing/rate);
+  button.textContent='Stop scale';button.setAttribute('aria-pressed','true');
+ }catch(error){
+  if(token===scaleGeneration){
+   stopScalePreview();
+   $('scale-audio-status').textContent='Scale preview could not start. Check your audio output and try again.';
+  }
+ }finally{
+  if(token===scaleGeneration)button.disabled=false;
+ }
 }
 const tabs=['listen','library','scales','key','tuner'];
 function setTab(next){
@@ -616,7 +652,7 @@ document.addEventListener('visibilitychange',()=>{
  // Keep explicit device sharing active while the user works in the music tab.
  if(captureInput!=='device'&&(mode!=='off'||starting))stop('Listening stopped while the tab was hidden. Start again when you’re ready.');
  if(previewSource)stopChordPreview();
- if(scaleSource)stopScalePreview();
+ if(scaleContext)stopScalePreview();
 });
 window.addEventListener('pagehide',()=>{stop();stopChordPreview();stopScalePreview();});
 renderHistory();drawDiagram(null);showMode();showKeyInput();
