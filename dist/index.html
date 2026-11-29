@@ -42,20 +42,30 @@
        </div>
       </div>
       <div class="signal-area">
-       <div class="signal-heading"><span>MICROPHONE INPUT</span><span id="key-level">No input</span></div>
+       <div class="signal-heading"><span id="key-input-label">MICROPHONE INPUT</span><span id="key-level">No input</span></div>
        <div class="meter key-meter" aria-hidden="true"><i id="key-meter-fill"></i></div>
       </div>
       <div class="transport key-transport">
        <button id="key-start" class="primary" type="button">Start listening</button>
-       <label for="key-duration">Listening time</label>
-       <select id="key-duration" aria-describedby="key-help">
-        <option value="8">8 seconds</option>
-        <option value="20">20 seconds</option>
-        <option value="40">40 seconds</option>
-        <option value="60">60 seconds</option>
-       </select>
+       <div class="key-controls">
+        <label>Audio source
+         <select id="key-input" aria-describedby="key-device-help">
+          <option value="microphone">Microphone</option>
+          <option value="device">Device audio</option>
+         </select>
+        </label>
+        <label>Listening time
+         <select id="key-duration" aria-describedby="key-help">
+          <option value="8">8 seconds</option>
+          <option value="20">20 seconds</option>
+          <option value="40">40 seconds</option>
+          <option value="60">60 seconds</option>
+         </select>
+        </label>
+       </div>
       </div>
       <div id="key-error" class="error hidden" role="alert"></div>
+      <p id="key-device-help" class="key-help muted hidden">In desktop Chrome or Edge, choose the music tab and turn on tab audio. For a desktop music player, choose the entire screen and turn on system audio if offered. Chordroom uses only the audio. You can switch to the music tab while listening.</p>
       <p id="key-help" class="key-help muted">Play a section with several notes or chords. The finder estimates major and minor keys. Choose a longer listening time if the key is unclear. The estimate follows the recent music until you stop.</p>
      </div>
     </section>
@@ -70,6 +80,6 @@
   </div>
   <footer><span>Made for the moments between the notes.</span><button id="about" class="text-button">How detection works</button><span id="coverage"></span></footer>
  </main>
- <dialog id="about-dialog"><button id="close-about" class="dialog-close" aria-label="Close explanation">×</button><p class="eyebrow">A NOTE ABOUT THE NOTES</p><h2>A listening companion.</h2><p>Chordroom estimates pitches from the audio spectrum, reduces likely guitar harmonics, and compares pitch classes with <span id="template-count"></span> chord templates, including major, minor, suspended, diminished, augmented, seventh, extended, and altered chords. Bass estimates can suggest slash chords.</p><p>“Template match” measures how well the detected notes fit a template. It is a heuristic, not a probability or an independently measured accuracy score. Ambiguous notes get alternative names; weak or noisy sound may produce no reading.</p><p>This version does not separate guitar from singing or other instruments. Distortion, missing notes, alternate reference pitches, fast changes, and full mixes can reduce accuracy. No system can identify every chord or infer an unplayed root reliably from microphone audio alone.</p><p>Diagrams are generated examples of the estimated pitch set. They do not identify your actual fingering, and some may need a barre or an awkward stretch. Custom tuning accepts six pitches with octave numbers.</p><p>Microphone audio stays in browser memory and is discarded. Only chord names, note names, and timestamps are saved to this browser’s session history. Stop listening releases the microphone; hidden tabs stop capture too.</p><p class="muted">Designed for current Chrome and Edge on HTTPS or localhost. No external runtime libraries, analytics, or audio services.</p></dialog>
+ <dialog id="about-dialog"><button id="close-about" class="dialog-close" aria-label="Close explanation">×</button><p class="eyebrow">A NOTE ABOUT THE NOTES</p><h2>A listening companion.</h2><p>Chordroom estimates pitches from the audio spectrum, reduces likely guitar harmonics, and compares pitch classes with <span id="template-count"></span> chord templates, including major, minor, suspended, diminished, augmented, seventh, extended, and altered chords. Bass estimates can suggest slash chords.</p><p>“Template match” measures how well the detected notes fit a template. It is a heuristic, not a probability or an independently measured accuracy score. Ambiguous notes get alternative names; weak or noisy sound may produce no reading.</p><p>This version does not separate guitar from singing or other instruments. Distortion, missing notes, alternate reference pitches, fast changes, and full mixes can reduce accuracy. No system can identify every chord or infer an unplayed root reliably from microphone audio alone.</p><p>Diagrams are generated examples of the estimated pitch set. They do not identify your actual fingering, and some may need a barre or an awkward stretch. Custom tuning accepts six pitches with octave numbers.</p><p>Audio stays in browser memory and is discarded. Only chord names, note names, and timestamps are saved to this browser’s session history. Hiding Chordroom stops microphone capture. Key finder can keep listening to shared device audio while you use the music tab. Click Stop listening or stop sharing in your browser to end capture.</p><p class="muted">Designed for current Chrome and Edge on HTTPS or localhost. No external runtime libraries, analytics, or audio services.</p></dialog>
  <script type="module" src="./app.js?v=CHORDROOM_RELEASE"></script>
 </body></html>

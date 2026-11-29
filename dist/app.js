@@ -16,6 +16,7 @@ let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,so
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
+let captureInput=null;
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
 const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
 function save(){try{localStorage.setItem('chordroom.history.v1',JSON.stringify(history));}catch{$('history').title='Browser storage unavailable; history lasts for this page only.';}}
@@ -46,11 +47,14 @@ function showError(message){
  error.classList.toggle('hidden',!message);
 }
 function showMode(){
- $('state').textContent=mode==='mic'?'LISTENING':mode==='demo'?'DEMO AUDIO':'MIC OFF';$('state').className='state '+(mode==='mic'?'live':mode==='demo'?'demo':'');
- $('start').replaceChildren(make('span','mic-icon',mode==='mic'?'■':'◉'),document.createTextNode(mode==='mic'?'Stop listening':'Start listening'));
- $('key-start').textContent=mode==='mic'&&tab==='key'?'Stop listening':'Start listening';
+ const listening=mode==='live';
+ const deviceSelected=tab==='key'&&$('key-input').value==='device';
+ $('state').textContent=listening?'LISTENING':mode==='demo'?'DEMO AUDIO':deviceSelected?'AUDIO OFF':'MIC OFF';
+ $('state').className='state '+(listening?'live':mode==='demo'?'demo':'');
+ $('start').replaceChildren(make('span','mic-icon',listening?'■':'◉'),document.createTextNode(listening?'Stop listening':'Start listening'));
+ $('key-start').textContent=listening&&tab==='key'?'Stop listening':'Start listening';
  $('demo').textContent=mode==='demo'?'Stop demo':'Try a demo';
- $('source-label').textContent=mode==='mic'?'LISTENING TO YOUR MICROPHONE':mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
+ $('source-label').textContent=listening?'LISTENING TO YOUR MICROPHONE':mode==='demo'?'SYNTHETIC GUITAR DEMO':'READY WHEN YOU ARE';
 }
 function resetReading(message){
  active=null;pending='';streak=0;lastGood=0;lastLevel=0;levels.fill(0);
@@ -89,6 +93,12 @@ function showKeyStatus(label,message){
  if($('key-status').textContent!==message)$('key-status').textContent=message;
 }
 
+function showKeyInput(){
+ const deviceSelected=$('key-input').value==='device';
+ $('key-input-label').textContent=deviceSelected?'DEVICE AUDIO INPUT':'MICROPHONE INPUT';
+ $('key-device-help').classList.toggle('hidden',!deviceSelected);
+}
+
 function updateKeyReading({db,peak,keyEstimate}){
  const clipping=peak>.98;
  const level=Math.max(0,Math.min(100,(db+70)/65*100));
@@ -111,7 +121,10 @@ function updateKeyReading({db,peak,keyEstimate}){
 
  const label=keyCandidates.length?'Last estimate':'Key estimate';
  if(!recentMusic){
-  showKeyStatus(label,'Waiting for music. Move closer to the sound or check the microphone input.');
+  const hint=captureInput==='device'
+   ? 'Play music in the tab or through the system audio you shared.'
+   : 'Move closer to the sound or check the microphone input.';
+  showKeyStatus(label,'Waiting for music. '+hint);
  }else if(seconds<targetSeconds){
   const message=`Listening for the key. Gathering music (${Math.floor(seconds)} of about ${targetSeconds} seconds).`;
   showKeyStatus(label,message);
@@ -150,10 +163,10 @@ worker.onmessage=({data})=>{
  $('status').textContent=peak>.98?'Input is clipping. Move a little farther from the mic.':mode==='demo'?'Demo sound is running through the live analysis engine.':ambiguous?'More than one name fits. See other possibilities below.':'A clear match. Keep playing.';
  $('alternatives').replaceChildren();
  for(const alt of candidates.slice(1,4)){const el=make('div','alternative');el.append(make('strong','',chordName(alt,flats)),make('span','',Math.round(alt.similarity*100)+'% fit'+(alt.missing?' · missing tone':'')));$('alternatives').append(el);}
- drawDiagram(best);if(mode==='mic')record(best,notes);
+ drawDiagram(best);if(mode==='live')record(best,notes);
 };
-async function stop(message='Microphone off. Start listening when you’re ready.'){
- generation++;mode='off';starting=false;busy=false;clearTimeout(demoTimer);demoTimer=null;
+async function stop(message=tab==='key'?'Listening stopped. Start listening when you’re ready.':'Microphone off. Start listening when you’re ready.'){
+ generation++;mode='off';starting=false;captureInput=null;busy=false;clearTimeout(demoTimer);demoTimer=null;
  if(capture){capture.port.onmessage=null;capture.disconnect();capture=null;}if(source){source.disconnect();source=null;}if(silent){silent.disconnect();silent=null;}
  if(stream){for(const track of stream.getTracks())track.stop();stream=null;}
  const old=context;context=null;
@@ -169,49 +182,112 @@ async function stop(message='Microphone off. Start listening when you’re ready
  }
  if(old)await old.close().catch(()=>{});
 }
-async function startMic(){
- if(starting){starting=false;await stop('Microphone request canceled.');return;}if(mode==='mic'){await stop();return;}
+async function withAudioTimeout(promise,message){
+ let timer;
+ try{
+  return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),30000);})]);
+ }finally{clearTimeout(timer);}
+}
+async function shareDeviceAudio(){
+ return navigator.mediaDevices.getDisplayMedia({
+  video:{frameRate:{ideal:1,max:5}},
+  audio:{suppressLocalAudioPlayback:false},
+  systemAudio:'include',
+  selfBrowserSurface:'exclude',
+  surfaceSwitching:'include'
+ });
+}
+function captureError(error,input){
+ const messages=input==='device'?{
+  NotAllowedError:'Sharing was canceled or blocked. Start listening again and choose a source with audio enabled.',
+  InvalidStateError:'Open Chordroom directly in desktop Chrome or Edge. Click Start listening in the active tab, then choose an audio source.',
+  NotReadableError:'The browser could not share audio from that source. Try sharing the music’s browser tab with tab audio.'
+ }:{
+  NotAllowedError:'Microphone permission was blocked. Allow microphone access in the browser’s site settings, then start again.',
+  NotFoundError:'No microphone was found. Connect or enable a microphone, then try again.',
+  NotReadableError:'The microphone is busy or unavailable. Check your Windows microphone settings and other audio apps.'
+ };
+ return Object.hasOwn(messages,error.name)?messages[error.name]:error.message||'Could not start audio input. Try desktop Chrome or Edge.';
+}
+async function startListening(){
+ if(starting){await stop('Audio input request canceled.');return;}
+ if(mode==='live'){await stop();return;}
  const findingKey=tab==='key';
+ const input=findingKey?$('key-input').value:'microphone';
+ const sharingDevice=input==='device';
  showError('');
- const cleanup=stop();
+ stop();
  const request=++generation;
  starting=true;
- const permissionMessage='Allow microphone access if your browser asks. You can cancel this request.';
+ captureInput=input;
+ const permissionMessage=sharingDevice
+  ? 'Choose the source playing music and turn on audio in the sharing picker.'
+  : 'Allow microphone access if your browser asks. You can cancel this request.';
  if(findingKey){
   keyFrameIndex=0;
   keyCandidates=[];
   renderKeyResult();
-  $('key-start').textContent='Cancel microphone request';
+  $('key-start').textContent='Cancel request';
   showKeyStatus('Key estimate',permissionMessage);
  }else{
   $('start').textContent='Cancel microphone request';
   $('status').textContent=permissionMessage;
  }
  $('state').textContent='CONNECTING';
- const timeout=async(promise,message)=>{let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),30000);})]);}finally{clearTimeout(timer);}};
  try{
-  await cleanup;
+  if(!window.isSecureContext)throw new Error('Open this app over HTTPS or localhost to enable audio input.');
+  const devices=navigator.mediaDevices;
+  if(sharingDevice&&!devices?.getDisplayMedia)throw new Error('Device audio sharing is unavailable here. Open Chordroom directly in desktop Chrome or Edge, or choose Microphone.');
+  if(!sharingDevice&&!devices?.getUserMedia)throw new Error('Microphone access is unavailable. Open this page directly in Chrome or Edge.');
+  const newContext=new AudioContext();
+  context=newContext;
+  const ready=withAudioTimeout(newContext.resume(),'Audio could not start. Open the app directly in Chrome or Edge, then try again.');
+  // The share picker needs the original button click. Open it before awaiting anything.
+  const permission=sharingDevice?shareDeviceAudio():ready.then(()=>{
+   if(request!==generation)return null;
+   return devices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false});
+  });
+  const attach=permission.then(selected=>{
+   if(!selected)return;
+   if(request!==generation){selected.getTracks().forEach(track=>track.stop());return;}
+   stream=selected;
+  });
+  const inputReady=sharingDevice?attach:withAudioTimeout(attach,'Still waiting for microphone permission. Allow access in your browser, then try again.');
+  await Promise.all([ready,inputReady]);
   if(request!==generation)return;
-  if(!window.isSecureContext)throw new Error('Open this app over HTTPS or localhost to enable the microphone.');
-  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone access is unavailable. Open this page directly in current Chrome or Edge.');
-  const newContext=new AudioContext();context=newContext;
-  await timeout(newContext.resume(),'Audio could not start. Open the app directly in Chrome or Edge, then try again.');
+  const audioTrack=stream.getAudioTracks().find(track=>track.readyState==='live');
+  if(!audioTrack){
+   throw new Error(sharingDevice
+    ? 'That source shared no audio. Try again with tab audio or system audio turned on in the sharing picker.'
+    : 'The microphone disconnected. Reconnect it and start listening again.');
+  }
+  const endMessage=sharingDevice
+   ? 'Audio sharing ended. Start listening to share audio again.'
+   : 'Microphone disconnected. Reconnect it and start listening again.';
+  for(const track of stream.getTracks()){
+   track.addEventListener('ended',()=>{if(request===generation)stop(endMessage);},{once:true});
+  }
+  await newContext.audioWorklet.addModule('./capture.js?v=CHORDROOM_RELEASE');
   if(request!==generation)return;
-  const permission=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false}).then(s=>{if(request!==generation)s.getTracks().forEach(t=>t.stop());return s;});
-  const newStream=await timeout(permission,'Still waiting for microphone permission. Allow access in your browser, or open the app directly in Chrome or Edge.');
-  if(request!==generation){newStream.getTracks().forEach(t=>t.stop());return;}
-  stream=newStream;await context.audioWorklet.addModule('./capture.js?v=CHORDROOM_RELEASE');
-  if(request!==generation)return;
-  source=context.createMediaStreamSource(stream);capture=new AudioWorkletNode(context,'chord-capture');silent=context.createGain();silent.gain.value=0;
+  if(audioTrack.readyState!=='live')throw new Error(endMessage);
+  source=newContext.createMediaStreamSource(new MediaStream([audioTrack]));
+  capture=new AudioWorkletNode(newContext,'chord-capture');silent=newContext.createGain();silent.gain.value=0;
   source.connect(capture).connect(silent).connect(context.destination);
   capture.port.onmessage=({data})=>sendFrame(data);
-  stream.getAudioTracks()[0].onended=()=>stop('Microphone disconnected. Reconnect it and start listening again.');
-  context.onstatechange=()=>{if(context?.state==='suspended'&&mode==='mic')stop('Audio was paused by the browser. Start listening to resume.');};
-  mode='mic';showMode();
-  if(findingKey)showKeyStatus('Key estimate','Play music near your microphone. The first estimate needs a few seconds.');
+  newContext.onstatechange=()=>{
+   if(request===generation&&newContext.state==='suspended'&&mode==='live')stop('Audio was paused by the browser. Start listening to resume.');
+  };
+  mode='live';showMode();
+  if(findingKey){
+   const music=sharingDevice?'Play music from the source you shared.':'Play music near your microphone.';
+   showKeyStatus('Key estimate',music+' The first estimate needs a few seconds.');
+  }
   else resetReading('Play a chord and let it ring briefly.');
  }catch(error){
-  if(request===generation){await stop();const messages={NotAllowedError:'Microphone permission was blocked. Allow microphone access in the browser’s site settings, then start again.',NotFoundError:'No microphone was found. Connect or enable a microphone, then try again.',NotReadableError:'The microphone is busy or unavailable. Check your Windows microphone settings and other audio apps.'};showError(messages[error.name]||error.message||'Could not start the microphone. Try Chrome or Edge.');}
+  if(request===generation){
+   stop();
+   showError(captureError(error,input));
+  }
  }finally{if(request===generation)starting=false;}
 }
 async function demo(){
@@ -363,6 +439,7 @@ function setTab(next){
  const workspace=document.querySelector('.workspace');
  workspace.classList.toggle('scales-mode',next==='scales');
  workspace.classList.toggle('key-mode',next==='key');
+ showMode();
  if(next==='listen')resetReading('Start listening, then play a chord into your microphone.');
  if(next==='library')library();
  if(next==='scales')renderScale();
@@ -384,9 +461,18 @@ for(const id of tabs){
 $('library-root').onchange=library;$('library-quality').onchange=library;
 $('library-play').onclick=playChordPreview;
 $('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
-$('start').onclick=startMic;$('key-start').onclick=startMic;$('demo').onclick=demo;
+$('start').onclick=startListening;$('key-start').onclick=startListening;$('demo').onclick=demo;
+$('key-input').onchange=()=>{
+ if(tab!=='key')return;
+ const prompt=$('key-input').value==='device'
+  ? 'Start listening, then share the tab or system audio playing music.'
+  : 'Start listening, then play music near your microphone.';
+ stop(prompt);
+ showError('');
+ showKeyInput();
+};
 $('key-duration').onchange=()=>{
- if(mode==='mic'&&tab==='key'){
+ if(mode==='live'&&tab==='key'){
   showKeyStatus(keyCandidates.length?'Last estimate':'Key estimate','Updating the listening time…');
  }
 };
@@ -410,6 +496,12 @@ $('export').onclick=()=>{
  const blob=new Blob([JSON.stringify({app:'Chordroom',exportedAt:new Date().toISOString(),chords:history},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=make('a');link.href=url;link.download='chordroom-session.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('about').onclick=()=>$('about-dialog').showModal();$('close-about').onclick=()=>$('about-dialog').close();
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode!=='off'||starting)stop('Listening stopped while the tab was hidden. Start again when you’re ready.');if(previewSource)stopChordPreview();if(scaleSource)stopScalePreview();}});
-window.addEventListener('pagehide',()=>{generation++;stopChordPreview();stopScalePreview();for(const t of stream?.getTracks()||[])t.stop();context?.close().catch(()=>{});});
-renderHistory();drawDiagram(null);showMode();
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden)return;
+ // Keep explicit device sharing active while the user works in the music tab.
+ if(captureInput!=='device'&&(mode!=='off'||starting))stop('Listening stopped while the tab was hidden. Start again when you’re ready.');
+ if(previewSource)stopChordPreview();
+ if(scaleSource)stopScalePreview();
+});
+window.addEventListener('pagehide',()=>{stop();stopChordPreview();stopScalePreview();});
+renderHistory();drawDiagram(null);showMode();showKeyInput();

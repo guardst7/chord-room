@@ -50,8 +50,9 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .key-meter {height:5px;margin-top:10px}
 .key-help {padding:0 26px;margin:0 0 24px}
 .key-transport {flex-wrap:wrap}
-.key-transport label {margin:0 0 0 auto}
-.key-transport select {width:auto;margin:0}
+.key-controls {display:flex;flex-wrap:wrap;gap:12px;margin-left:auto}
+.key-controls label {margin:0}
+.key-controls select {margin-top:6px}
 @media(max-width:1050px) {
   .panel-top {height:auto;min-height:68px}
   .tabs {height:auto;gap:clamp(8px,2vw,20px);flex-wrap:wrap}
@@ -59,5 +60,6 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 }
 @media(max-width:540px) {
   .key-transport .primary {flex:1 0 100%}
-  .key-transport label {margin-left:0}
+  .key-controls {flex:1 0 100%;margin-left:0}
+  .key-controls label {flex:1 1 120px}
 }
