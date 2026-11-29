@@ -1,7 +1,7 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js';
-const $=id=>document.getElementById(id),worker=new Worker('./worker.js',{type:'module'});
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js?v=CHORDROOM_RELEASE';
+const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./'}).catch(error=>console.error('Offline setup could not start:',error)));
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('install').classList.remove('hidden');});
 window.addEventListener('appinstalled',()=>{installPrompt=null;$('install').classList.add('hidden');});
 $('install').onclick=async()=>{
@@ -110,7 +110,7 @@ async function startMic(){
   const permission=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},video:false}).then(s=>{if(request!==generation)s.getTracks().forEach(t=>t.stop());return s;});
   const newStream=await timeout(permission,'Still waiting for microphone permission. Allow access in your browser, or open the app directly in Chrome or Edge.');
   if(request!==generation){newStream.getTracks().forEach(t=>t.stop());return;}
-  stream=newStream;await context.audioWorklet.addModule('./capture.js');
+  stream=newStream;await context.audioWorklet.addModule('./capture.js?v=CHORDROOM_RELEASE');
   if(request!==generation)return;
   source=context.createMediaStreamSource(stream);capture=new AudioWorkletNode(context,'chord-capture');silent=context.createGain();silent.gain.value=0;
   source.connect(capture).connect(silent).connect(context.destination);
