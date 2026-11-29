@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,chordsInKey,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,chordsInKey,scaleHarmony,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -16,7 +16,7 @@ let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,so
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 let keyFrameIndex=0,keyCandidates=[],lastKeyResult='';
-let pinnedKey=null,lastChordSet='',libraryKeyChord=null;
+let pinnedKey=null,lastChordSet='',libraryChordSpelling=null;
 let captureInput=null;
 let tunerPitch=null,tunerCandidate=null,tunerQuietFrames=0;
 let scaleAnimationFrame=null,highlightedScaleNote=null;
@@ -179,13 +179,27 @@ function populateTunerTargets(){
 
 function keyName(key){return formatKeyName(key,flats);}
 
-function openKeyChord(chord){
- clearLibraryKeyChord();
- libraryKeyChord=chord;
+function openLibraryChord(chord){
+ clearLibraryChordSpelling();
+ libraryChordSpelling=chord;
  $('library-root').value=String(chord.root);
  $('library-quality').value=String(QUALITIES.findIndex(([suffix])=>suffix===chord.suffix));
  setTab('library');
  $('library-tab').focus();
+}
+
+function renderChordChoices(listId,chords){
+ const items=chords.map(chord=>{
+  const item=make('li');
+  const button=make('button','chord-choice');
+  button.type='button';
+  button.setAttribute('aria-label',`Open ${chord.label} in Chord library`);
+  button.append(make('span','chord-degree',chord.degree),make('strong','',chord.label));
+  button.onclick=()=>openLibraryChord(chord);
+  item.append(button);
+  return item;
+ });
+ $(listId).replaceChildren(...items);
 }
 
 function renderKeyChords(){
@@ -203,17 +217,7 @@ function renderKeyChords(){
  if(lastChordSet===name)return;
  lastChordSet=name;
 
- const items=chordsInKey(key,flats).map(chord=>{
-  const item=make('li');
-  const button=make('button','key-chord');
-  button.type='button';
-  button.setAttribute('aria-label',`Open ${chord.label} in Chord library`);
-  button.append(make('span','key-degree',chord.degree),make('strong','',chord.label));
-  button.onclick=()=>openKeyChord(chord);
-  item.append(button);
-  return item;
- });
- $('key-chord-list').replaceChildren(...items);
+ renderChordChoices('key-chord-list',chordsInKey(key,flats));
 }
 
 function renderKeyResult(){
@@ -517,18 +521,18 @@ function drawDiagram(chord,name=chord?chordName(chord,flats):'Find your shape'){
  $('voicing-caption').textContent=chord?(voicing?'One suggested shape · numbers are frets, ○ is open, × is muted.':'No full six-string shape found in this search. Try a partial voicing.'):'A possible fingering appears with your chord.';
  $('tuning-display').textContent=tuning.map(n=>noteName(n,flats)).join(' · ');
 }
-function clearLibraryKeyChord(){
- if(!libraryKeyChord)return;
- const root=libraryKeyChord.root;
+function clearLibraryChordSpelling(){
+ if(!libraryChordSpelling)return;
+ const root=libraryChordSpelling.root;
  $('library-root').options[root].text=noteName(root,flats);
- libraryKeyChord=null;
+ libraryChordSpelling=null;
 }
 function library(){
  const root=Number($('library-root').value),[suffix,quality,intervals]=QUALITIES[Number($('library-quality').value)];
  const chord={root,suffix,quality,pcs:intervals.map(i=>(i+root)%12)};
- const name=libraryKeyChord?.label??chordName(chord,flats);
- const names=libraryKeyChord?.notes??chord.pcs.map(p=>noteName(p,flats));
- if(libraryKeyChord)$('library-root').options[root].text=names[0];
+ const name=libraryChordSpelling?.label??chordName(chord,flats);
+ const names=libraryChordSpelling?.notes??chord.pcs.map(p=>noteName(p,flats));
+ if(libraryChordSpelling)$('library-root').options[root].text=names[0];
  selectedLibraryChord=chord;stopChordPreview();$('library-audio-status').textContent='';
  $('library-name').textContent=name;$('library-notes').textContent=names.join(' · ');drawDiagram(chord,name);
  $('notes').replaceChildren(...names.map(note=>make('span','note-pill',note)));$('note-count').textContent=`${chord.pcs.length} template tones`;
@@ -598,7 +602,15 @@ function renderScaleBoard(scale){
   board.append(make('span','scale-string-label',noteName(tuning[string],flats,true)));
   for(let fret=0;fret<=12;fret++){
    const midi=tuning[string]+fret,pitch=midi%12,interval=(pitch-scale.root+12)%12,degree=offsets.indexOf(interval),cell=make('span','scale-fret-cell');
-   if(degree>=0){cell.classList.add('has-scale-note');cell.title=`${degree===0?'Root':`Scale degree ${degree+1}`} · ${noteName(midi,flats,true)} · string ${string+1}, fret ${fret}`;cell.setAttribute('aria-label',cell.title);cell.append(make('span',degree===0?'scale-dot scale-root':'scale-dot',degree===0?'R':String(degree+1)));}
+   if(degree>=0){
+    cell.classList.add('has-scale-note');
+    const note=scale.notes[degree];
+    const alteration=(note.length-1)*(note[1]==='♭'?-1:1);
+    const octave=Math.floor((midi-alteration)/12)-1;
+    cell.title=`${degree===0?'Root':`Scale degree ${degree+1}`} · ${note}${octave} · string ${string+1}, fret ${fret}`;
+    cell.setAttribute('aria-label',cell.title);
+    cell.append(make('span',degree===0?'scale-dot scale-root':'scale-dot',degree===0?'R':String(degree+1)));
+   }
    else{cell.setAttribute('aria-hidden','true');cell.textContent='·';}
    board.append(cell);
   }
@@ -607,19 +619,23 @@ function renderScaleBoard(scale){
 function renderScale(){
  stopScalePreview();
  const root=Number($('scale-root').value),definition=SCALES.find(scale=>scale.id===$('scale-kind').value)||SCALES[0];
- selectedScale={...definition,root,pcs:definition.intervals.map(interval=>(root+interval)%12)};
- const rootName=noteName(root,flats);
+ const harmony=scaleHarmony(root,definition,flats);
+ const notes=harmony?.notes??definition.intervals.map(interval=>noteName(root+interval,flats));
+ selectedScale={...definition,root,notes};
+ const rootName=notes[0];
+ for(let pitch=0;pitch<12;pitch++)$('scale-root').options[pitch].text=pitch===root?rootName:noteName(pitch,flats);
  $('scale-name').textContent=`${rootName} ${definition.name}`;$('scale-description').textContent=definition.description;
- $('scale-notes').replaceChildren(...selectedScale.pcs.map((pitch,index)=>{
-  const note=make('span',index===0?'scale-note scale-note-root':'scale-note');note.append(make('strong','',noteName(pitch,flats)),make('small','',String(index+1)));return note;
+ $('scale-notes').replaceChildren(...notes.map((name,index)=>{
+  const note=make('span',index===0?'scale-note scale-note-root':'scale-note');note.append(make('strong','',name),make('small','',String(index+1)));return note;
  }));
  const steps=definition.intervals.map((interval,index)=>(definition.intervals[index+1]??12)-interval),stepNames={1:'H',2:'W',3:'m3',4:'M3',5:'P4',6:'TT'};
  $('scale-steps').textContent=`Step pattern: ${steps.map(step=>stepNames[step]||`${step} semitones`).join(' · ')} · H = half step, W = whole step.`;
  renderScaleBoard(selectedScale);
- if(definition.mode){
-  const majorSteps=[0,2,4,5,7,9,11],majorRoot=(root-majorSteps[definition.mode-1]+12)%12,majorName=noteName(majorRoot,flats);
-  $('scale-mode-guide').textContent=`${definition.name.split(' · ')[0]} is mode ${definition.mode} of ${majorName} major. It uses the same notes as ${majorName} major, starting on ${rootName}. ${definition.description}`;
+ if(harmony?.parentMajor){
+  $('scale-mode-guide').textContent=`${definition.name.split(' · ')[0]} is mode ${definition.mode} of ${harmony.parentMajor}. It uses the same notes as ${harmony.parentMajor}, starting on ${rootName}. ${definition.description}`;
  }else $('scale-mode-guide').textContent=definition.description;
+ $('scale-harmony').classList.toggle('hidden',!harmony);
+ renderChordChoices('scale-chord-list',harmony?.chords??[]);
 }
 async function playScalePreview(){
  if(scaleSource){stopScalePreview();return;}
@@ -689,7 +705,7 @@ for(const id of tabs){
  };
 }
 for(const id of ['library-root','library-quality']){
- $(id).onchange=()=>{clearLibraryKeyChord();library();};
+ $(id).onchange=()=>{clearLibraryChordSpelling();library();};
 }
 $('library-play').onclick=playChordPreview;
 $('key-follow').onclick=()=>{

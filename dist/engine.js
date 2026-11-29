@@ -52,7 +52,7 @@ const KEY_SCALES = {
 };
 const NATURAL_LETTERS = 'CDEFGAB';
 const ROMAN_DEGREES = ['I','II','III','IV','V','VI','VII'];
-const TRIAD_SUFFIXES = {'4:7':'','3:7':'m','3:6':'dim'};
+const TRIAD_SUFFIXES = {'4:7':'','3:7':'m','3:6':'dim','4:8':'aug'};
 
 export function keyName({root,mode}, flats=false) {
  let tonic=KEY_TONICS[mode][root];
@@ -61,15 +61,16 @@ export function keyName({root,mode}, flats=false) {
  return tonic+' '+mode;
 }
 
-export function chordsInKey(key, flats=false) {
- const tonicLetter=NATURAL_LETTERS.indexOf(keyName(key,flats)[0]);
- const pitches=KEY_SCALES[key.mode].map(interval=>(key.root+interval)%12);
- const names=pitches.map((pitch,index)=>{
+function spellScale(pitches, tonicLetter) {
+ return pitches.map((pitch,index)=>{
   const letterIndex=(tonicLetter+index)%7;
   const difference=(pitch-KEY_SCALES.major[letterIndex]+18)%12-6;
   const accidental=difference<0?'♭'.repeat(-difference):'♯'.repeat(difference);
   return NATURAL_LETTERS[letterIndex]+accidental;
  });
+}
+
+function buildTriads(pitches, names) {
  return pitches.map((root,index)=>{
   const third=(index+2)%7, fifth=(index+4)%7;
   const intervals=[third,fifth].map(degree=>(pitches[degree]-root+12)%12);
@@ -79,10 +80,30 @@ export function chordsInKey(key, flats=false) {
    root,
    suffix,
    label:names[index]+suffix,
-   degree:suffix?roman.toLowerCase()+(suffix==='dim'?'°':''):roman,
+   degree:suffix==='dim'?roman.toLowerCase()+'°':suffix==='m'?roman.toLowerCase():roman+(suffix==='aug'?'+':''),
    notes:[names[index],names[third],names[fifth]]
   };
  });
+}
+
+export function chordsInKey(key, flats=false) {
+ const tonicLetter=NATURAL_LETTERS.indexOf(keyName(key,flats)[0]);
+ const pitches=KEY_SCALES[key.mode].map(interval=>(key.root+interval)%12);
+ return buildTriads(pitches,spellScale(pitches,tonicLetter));
+}
+
+export function scaleHarmony(root, scale, flats=false) {
+ if(scale.intervals.length!==7)return null;
+
+ // The major scale modes use the letter spellings of their parent key.
+ const parentMajor=scale.mode
+  ? keyName({root:(root-KEY_SCALES.major[scale.mode-1]+12)%12,mode:'major'},flats)
+  : null;
+ const key=parentMajor??keyName({root,mode:'minor'},flats);
+ const tonicLetter=(NATURAL_LETTERS.indexOf(key[0])+(scale.mode??1)-1)%7;
+ const pitches=scale.intervals.map(interval=>(root+interval)%12);
+ const notes=spellScale(pitches,tonicLetter);
+ return {chords:buildTriads(pitches,notes),notes,parentMajor};
 }
 
 function interpolatePeriod(lag, left, center, right) {
