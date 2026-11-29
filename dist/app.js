@@ -438,7 +438,7 @@ function library(){
  $('library-name').textContent=chordName(chord,flats);$('library-notes').textContent=chord.pcs.map(p=>noteName(p,flats)).join(' · ');drawDiagram(chord);
  $('notes').replaceChildren(...chord.pcs.map(p=>make('span','note-pill',noteName(p,flats))));$('note-count').textContent=`${chord.pcs.length} template tones`;
  for(let i=0;i<12;i++)$('chroma').children[i].firstChild.firstChild.style.height=chord.pcs.includes(i)?'100%':'0';
- $('alternatives').replaceChildren(make('p','empty-copy','Return to the live listener for audio-based alternatives.'));
+ $('alternatives').replaceChildren(make('p','empty-copy','Return to Chord listener for audio-based alternatives.'));
 }
 function stopChordPreview(){
  previewGeneration++;
