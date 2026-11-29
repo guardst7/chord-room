@@ -21,6 +21,22 @@ export const QUALITIES = [
  ['m(maj9)','minor major ninth',[0,2,3,7,11]], ['maj11','major eleventh',[0,2,4,5,7,11]],
  ['7♭9♭5','seventh flat ninth flat fifth',[0,1,4,6,10]], ['7♯9♯5','seventh sharp ninth sharp fifth',[0,3,4,8,10]]
 ];
+export const SCALES = [
+ {id:'ionian',name:'Ionian · major',family:'Modes of the major scale',intervals:[0,2,4,5,7,9,11],mode:1,description:'The familiar major scale: bright and settled.'},
+ {id:'dorian',name:'Dorian',family:'Modes of the major scale',intervals:[0,2,3,5,7,9,10],mode:2,description:'Minor-sounding, with a brighter natural sixth.'},
+ {id:'phrygian',name:'Phrygian',family:'Modes of the major scale',intervals:[0,1,3,5,7,8,10],mode:3,description:'Minor-sounding, with a distinctive lowered second.'},
+ {id:'lydian',name:'Lydian',family:'Modes of the major scale',intervals:[0,2,4,6,7,9,11],mode:4,description:'Major-sounding, with a raised fourth and a floating feel.'},
+ {id:'mixolydian',name:'Mixolydian',family:'Modes of the major scale',intervals:[0,2,4,5,7,9,10],mode:5,description:'Major-sounding, with a lowered seventh; common in blues and rock.'},
+ {id:'aeolian',name:'Aeolian · natural minor',family:'Modes of the major scale',intervals:[0,2,3,5,7,8,10],mode:6,description:'The natural minor scale: a familiar darker sound.'},
+ {id:'locrian',name:'Locrian',family:'Modes of the major scale',intervals:[0,1,3,5,6,8,10],mode:7,description:'A diminished, unsettled sound; useful to recognize.'},
+ {id:'major-pentatonic',name:'Major pentatonic',family:'Common scales',intervals:[0,2,4,7,9],description:'A five-note major scale often used for melodies and lead guitar.'},
+ {id:'minor-pentatonic',name:'Minor pentatonic',family:'Common scales',intervals:[0,3,5,7,10],description:'A five-note minor scale used widely in rock and blues.'},
+ {id:'blues',name:'Blues scale',family:'Common scales',intervals:[0,3,5,6,7,10],description:'Minor pentatonic with an added passing tone, often called the blue note.'},
+ {id:'harmonic-minor',name:'Harmonic minor',family:'Common scales',intervals:[0,2,3,5,7,8,11],description:'Natural minor with a raised seventh that pulls toward the root.'},
+ {id:'melodic-minor',name:'Melodic minor',family:'Common scales',intervals:[0,2,3,5,7,9,11],description:'Jazz melodic minor, with a raised sixth and seventh.'},
+ {id:'whole-tone',name:'Whole tone',family:'Common scales',intervals:[0,2,4,6,8,10],description:'Six evenly spaced notes, each a whole step apart.'},
+ {id:'chromatic',name:'Chromatic',family:'Common scales',intervals:[0,1,2,3,4,5,6,7,8,9,10,11],description:'All twelve notes, moving one half-step at a time.'}
+];
 export const TEMPLATES = QUALITIES.flatMap(([suffix,quality,intervals]) => Array.from({length:12},(_,root)=>({root,suffix,quality,pcs:intervals.map(i=>(i+root)%12)})));
 export const noteName=(midi,flats=false,octave=false)=>(flats?FLAT:SHARP)[((midi%12)+12)%12]+(octave?Math.floor(midi/12)-1:'');
 export const frequency=m=>440*2**((m-69)/12);

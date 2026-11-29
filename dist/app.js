@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -12,7 +12,7 @@ $('install').onclick=async()=>{
  if(outcome==='accepted')$('install').classList.add('hidden');
 };
 const tuningDefault=[40,45,50,55,59,64];
-let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,selectedLibraryChord=null,previewGeneration=0;
+let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,selectedLibraryChord=null,previewGeneration=0,scaleContext=null,scaleSource=null,scaleGeneration=0,selectedScale=null;
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
@@ -32,8 +32,11 @@ function record(chord,notes){
 for(let i=0;i<12;i++){
  const col=make('div','chroma-col'),bar=make('div','chroma-bar'),fill=make('i');bar.append(fill);col.append(bar,make('span','',SHARP[i]));$('chroma').append(col);
  $('library-root').append(new Option(SHARP[i],i));
+ $('scale-root').append(new Option(SHARP[i],i));
 }
 QUALITIES.forEach(([suffix,name],i)=>$('library-quality').append(new Option((suffix||'Major')+' · '+name,i)));
+const scaleGroups=new Map();
+for(const definition of SCALES){if(!scaleGroups.has(definition.family)){const group=document.createElement('optgroup');group.label=definition.family;$('scale-kind').append(group);scaleGroups.set(definition.family,group);}scaleGroups.get(definition.family).append(new Option(definition.name,definition.id));}
 $('coverage').textContent=`${TEMPLATES.length} chord templates · 12 roots`;
 $('template-count').textContent=String(TEMPLATES.length);
 function showError(message){$('error').textContent=message;$('error').classList.toggle('hidden',!message);}
@@ -193,36 +196,92 @@ async function playChordPreview(){
  }catch(error){stopChordPreview();$('library-audio-status').textContent='Preview could not start. Check your audio output and try again.';}
  finally{button.disabled=false;}
 }
-function setTab(next){
- tab=next;const isListen=next==='listen';if(isListen)stopChordPreview();if(!isListen&&(mode!=='off'||starting))stop('Microphone off while exploring the library.');$('listen-view').classList.toggle('hidden',!isListen);$('library-view').classList.toggle('hidden',isListen);
- for(const id of ['listen','library']){$(id+'-tab').setAttribute('aria-selected',id===next?'true':'false');$(id+'-tab').classList.toggle('active',id===next);$(id+'-tab').tabIndex=id===next?0:-1;}
- if(isListen){resetReading('Start listening, then play a chord into your microphone.');pending='';streak=0;}else library();
+function stopScalePreview(){
+ scaleGeneration++;
+ if(scaleSource){const playing=scaleSource;scaleSource=null;playing.onended=null;try{playing.stop();}catch{}playing.disconnect();}
+ if(scaleContext){const audio=scaleContext;scaleContext=null;audio.close().catch(()=>{});}
+ const button=$('scale-play');if(button){button.textContent='Play scale';button.setAttribute('aria-pressed','false');}
 }
-$('listen-tab').onclick=()=>setTab('listen');$('library-tab').onclick=()=>setTab('library');
-for(const id of ['listen-tab','library-tab'])$(id).onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setTab(tab==='listen'?'library':'listen');$(tab+'-tab').focus();}};
+function renderScaleBoard(scale){
+ const board=$('scale-board'),offsets=scale.intervals;board.replaceChildren();
+ board.append(make('span','scale-grid-heading','String'));
+ for(let fret=0;fret<=12;fret++)board.append(make('span','scale-grid-heading',String(fret)));
+ for(let string=0;string<tuning.length;string++){
+  board.append(make('span','scale-string-label',noteName(tuning[string],flats,true)));
+  for(let fret=0;fret<=12;fret++){
+   const midi=tuning[string]+fret,pitch=midi%12,interval=(pitch-scale.root+12)%12,degree=offsets.indexOf(interval),cell=make('span','scale-fret-cell');
+   if(degree>=0){cell.classList.add('has-scale-note');cell.title=`${degree===0?'Root':`Scale degree ${degree+1}`} · ${noteName(midi,flats,true)} · string ${string+1}, fret ${fret}`;cell.setAttribute('aria-label',cell.title);cell.append(make('span',degree===0?'scale-dot scale-root':'scale-dot',degree===0?'R':String(degree+1)));}
+   else{cell.setAttribute('aria-hidden','true');cell.textContent='·';}
+   board.append(cell);
+  }
+ }
+}
+function renderScale(){
+ stopScalePreview();
+ const root=Number($('scale-root').value),definition=SCALES.find(scale=>scale.id===$('scale-kind').value)||SCALES[0];
+ selectedScale={...definition,root,pcs:definition.intervals.map(interval=>(root+interval)%12)};
+ const rootName=noteName(root,flats);
+ $('scale-name').textContent=`${rootName} ${definition.name}`;$('scale-description').textContent=definition.description;
+ $('scale-notes').replaceChildren(...selectedScale.pcs.map((pitch,index)=>{
+  const note=make('span',index===0?'scale-note scale-note-root':'scale-note');note.append(make('strong','',noteName(pitch,flats)),make('small','',String(index+1)));return note;
+ }));
+ const steps=definition.intervals.map((interval,index)=>(definition.intervals[index+1]??12)-interval),stepNames={1:'H',2:'W',3:'m3',4:'M3',5:'P4',6:'TT'};
+ $('scale-steps').textContent=`Step pattern: ${steps.map(step=>stepNames[step]||`${step} semitones`).join(' · ')} · H = half step, W = whole step.`;
+ renderScaleBoard(selectedScale);
+ if(definition.mode){
+  const majorSteps=[0,2,4,5,7,9,11],majorRoot=(root-majorSteps[definition.mode-1]+12)%12,majorName=noteName(majorRoot,flats);
+  $('scale-mode-guide').textContent=`${definition.name.split(' · ')[0]} is mode ${definition.mode} of ${majorName} major. It uses the same notes as ${majorName} major, starting on ${rootName}. ${definition.description}`;
+ }else $('scale-mode-guide').textContent=definition.description;
+}
+async function playScalePreview(){
+ if(scaleSource){stopScalePreview();return;}
+ if(!selectedScale)return;
+ const token=++scaleGeneration,button=$('scale-play'),base=48+selectedScale.root;
+ button.disabled=true;$('scale-audio-status').textContent='';
+ try{
+  const audio=new AudioContext();scaleContext=audio;await audio.resume();
+  if(token!==scaleGeneration){await audio.close().catch(()=>{});return;}
+  const pitches=[...selectedScale.intervals.map(interval=>base+interval),base+12],rate=audio.sampleRate,noteSamples=pitches.map(pitch=>synthesize([pitch],{rate,duration:.31})),spacing=Math.round(rate*.36),samples=new Float32Array(spacing*(noteSamples.length-1)+noteSamples.at(-1).length);
+  noteSamples.forEach((note,index)=>samples.set(note,index*spacing));
+  const buffer=audio.createBuffer(1,samples.length,rate);buffer.copyToChannel(samples,0);
+  const playback=audio.createBufferSource(),gain=audio.createGain();playback.buffer=buffer;gain.gain.value=.8;playback.connect(gain).connect(audio.destination);scaleSource=playback;
+  playback.onended=()=>{if(scaleSource===playback)stopScalePreview();};
+  button.textContent='Stop scale';button.setAttribute('aria-pressed','true');playback.start();
+ }catch(error){stopScalePreview();$('scale-audio-status').textContent='Scale preview could not start. Check your audio output and try again.';}
+ finally{button.disabled=false;}
+}
+function setTab(next){
+ tab=next;const isListen=next==='listen';if(next!=='library')stopChordPreview();if(next!=='scales')stopScalePreview();if(!isListen&&(mode!=='off'||starting))stop('Microphone off while exploring the library.');
+ $('listen-view').classList.toggle('hidden',next!=='listen');$('library-view').classList.toggle('hidden',next!=='library');$('scale-view').classList.toggle('hidden',next!=='scales');document.querySelector('.workspace').classList.toggle('scales-mode',next==='scales');
+ for(const id of ['listen','library','scales']){$(id+'-tab').setAttribute('aria-selected',id===next?'true':'false');$(id+'-tab').classList.toggle('active',id===next);$(id+'-tab').tabIndex=id===next?0:-1;}
+ if(isListen){resetReading('Start listening, then play a chord into your microphone.');pending='';streak=0;}else if(next==='library')library();else renderScale();
+}
+$('listen-tab').onclick=()=>setTab('listen');$('library-tab').onclick=()=>setTab('library');$('scales-tab').onclick=()=>setTab('scales');
+for(const id of ['listen-tab','library-tab','scales-tab'])$(id).onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();const tabs=['listen','library','scales'],current=tabs.indexOf(tab),next=tabs[(current+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];setTab(next);$(next+'-tab').focus();}};
 $('library-root').onchange=library;$('library-quality').onchange=library;
 $('library-play').onclick=playChordPreview;
+$('scale-root').onchange=renderScale;$('scale-kind').onchange=renderScale;$('scale-play').onclick=playScalePreview;
 $('start').onclick=startMic;$('demo').onclick=demo;
 $('response').onchange=()=>{pending='';streak=0;};
 $('spelling').onchange=()=>{
  flats=$('spelling').value==='flat';const names=flats?FLAT:SHARP;
  for(let i=0;i<12;i++){$('chroma').children[i].lastChild.textContent=names[i];$('library-root').options[i].text=names[i];}
- if(tab==='library')library();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
+ if(tab==='library')library();else if(tab==='scales')renderScale();else if(active){$('chord').textContent=chordName(active,flats);drawDiagram(active);}else drawDiagram(null);
 };
 $('gate').oninput=()=>{$('gate-value').textContent=$('gate').value.replace('-','−')+' dB';};
 function customTuning(){
  const parts=$('custom-tuning').value.trim().split(/[\s,]+/),pitches=parts.map(p=>{const m=/^([A-Ga-g])([#b♯♭]?)([1-6])$/.exec(p);if(!m)return NaN;return ({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()])+(m[2]==='#'||m[2]==='♯'?1:m[2]==='b'||m[2]==='♭'?-1:0)+(Number(m[3])+1)*12;});
  const valid=pitches.length===6&&pitches.every(n=>Number.isFinite(n)&&n>=28&&n<=88);
  $('custom-error').textContent=valid?'Tuning applied.':'Enter six pitches, for example E2 A2 D3 G3 B3 E4.';
- if(valid){tuning=pitches;diagramKey='';if(tab==='library')library();else drawDiagram(active);}
+ if(valid){tuning=pitches;diagramKey='';if(tab==='library')library();else if(tab==='scales')renderScale();else drawDiagram(active);}
 }
-$('tuning').onchange=()=>{const custom=$('tuning').value==='custom';$('custom-tuning-row').classList.toggle('hidden',!custom);if(custom)customTuning();else{tuning=$('tuning').value.split(',').map(Number);if(tab==='library')library();else drawDiagram(active);}};
+$('tuning').onchange=()=>{const custom=$('tuning').value==='custom';$('custom-tuning-row').classList.toggle('hidden',!custom);if(custom)customTuning();else{tuning=$('tuning').value.split(',').map(Number);if(tab==='library')library();else if(tab==='scales')renderScale();else drawDiagram(active);}};
 $('custom-tuning').oninput=customTuning;
 $('clear').onclick=()=>{history=[];lastSeenName='';save();renderHistory();};
 $('export').onclick=()=>{
  const blob=new Blob([JSON.stringify({app:'Chordroom',exportedAt:new Date().toISOString(),chords:history},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=make('a');link.href=url;link.download='chordroom-session.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('about').onclick=()=>$('about-dialog').showModal();$('close-about').onclick=()=>$('about-dialog').close();
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode!=='off'||starting)stop('Listening stopped while the tab was hidden. Start again when you’re ready.');if(previewSource)stopChordPreview();}});
-window.addEventListener('pagehide',()=>{generation++;for(const t of stream?.getTracks()||[])t.stop();context?.close().catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode!=='off'||starting)stop('Listening stopped while the tab was hidden. Start again when you’re ready.');if(previewSource)stopChordPreview();if(scaleSource)stopScalePreview();}});
+window.addEventListener('pagehide',()=>{generation++;stopChordPreview();stopScalePreview();for(const t of stream?.getTracks()||[])t.stop();context?.close().catch(()=>{});});
 renderHistory();drawDiagram(null);showMode();
