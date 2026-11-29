@@ -193,6 +193,7 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 .fret-map-controls {display:flex;flex-wrap:wrap;gap:12px}
 .fret-map-controls label {flex:1 1 auto;margin:0}
 .fret-map-controls select {min-width:120px}
+.fret-map-rotate {align-self:end;min-height:44px}
 .fret-map-scroll {
   overflow-x:auto;
   border:1px solid #665649;
@@ -209,7 +210,7 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
     repeating-linear-gradient(-1deg,#50271c00 0 4px,#bc74421b 6px,#46251b3b 8px,#50271c00 12px),
     linear-gradient(180deg,#48291f,#66402b 34%,#553224 70%,#40251e);
 }
-.fret-map-board th.fret-map-string-label {
+.fret-map-board :is(th.fret-map-string-label,th.fret-map-corner) {
   position:sticky;
   z-index:4;
   left:0;
@@ -245,7 +246,7 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
   content:'';
   pointer-events:none;
 }
-.wound .fret-map-fret::before {
+.fret-map-fret.wound::before {
   background:repeating-linear-gradient(90deg,transparent 0 1px,#5e473940 1px 2px),linear-gradient(#e1cfad,#a98d69 54%,#715943);
 }
 .fret-map-inlay::after {
@@ -289,6 +290,55 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 }
 .fret-map-note:is(.selected,.sounding) small {color:inherit}
 .fret-map-note.sounding {box-shadow:0 0 11px #b8e8c990}
+.fret-map-vertical {max-width:37rem;margin-inline:auto}
+.fret-map-vertical tbody {
+  background:
+    repeating-linear-gradient(88deg,#351a1400 0 7px,#26141042 9px,#b8865222 11px,#351a1400 15px),
+    linear-gradient(90deg,#40251e,#66402b 32%,#553224 72%,#40251e);
+}
+.fret-map-vertical :is(th.fret-map-string-label,th.fret-map-corner) {
+  position:static;
+  padding:3px 1px;
+}
+.fret-map-vertical .fret-map-string-number {display:block;margin:0}
+.fret-map-vertical .fret-map-string-label strong {font-size:.85rem}
+.fret-map-vertical .fret-map-fret-label {
+  padding:0 2px;
+  border-right:1px solid #5a5847;
+  background:#202e26;
+  color:#eef3e9;
+  font-size:.8rem;
+  text-align:center;
+}
+.fret-map-vertical .fret-map-fret {
+  height:var(--fret-height);
+  padding:2px;
+  box-shadow:inset 0 -1px #322e2b,inset 0 -3px #ada59c,inset 0 -4px #4d423a;
+}
+.fret-map-vertical .fret-map-nut-row > * {
+  box-shadow:inset 0 -1px #514c3c,inset 0 -5px #d6c4a0,inset 0 -6px #a58f69;
+}
+.fret-map-vertical .fret-map-fret::before {
+  top:0;
+  right:auto;
+  bottom:0;
+  left:50%;
+  width:var(--string-thickness);
+  height:auto;
+  transform:translateX(-50%);
+  background:linear-gradient(90deg,#eee1c4,#a59a8b 48%,#796d60);
+  box-shadow:2px 0 2px #1b110db0;
+}
+.fret-map-vertical .fret-map-fret.wound::before {
+  background:repeating-linear-gradient(0deg,transparent 0 1px,#5e473940 1px 2px),linear-gradient(90deg,#e1cfad,#a98d69 54%,#715943);
+}
+.fret-map-vertical .fret-map-inlay::after {
+  top:50%;
+  bottom:auto;
+  left:0;
+  transform:translate(-50%,-50%);
+}
+.fret-map-vertical .fret-map-note {width:100%;min-width:0;max-width:48px;padding:7px 1px}
 @media(hover:hover) {
   .fret-map-note:hover {border-color:#f0d8b0}
 }
@@ -311,4 +361,8 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
   .audio-controls label {flex:1 1 120px}
   .tuner-transport > * {flex:1 0 100%}
   .tuner-transport label {margin-left:0}
+}
+@media(max-width:600px) and (orientation:portrait) {
+  main:has(.fret-map-mode .fret-map-vertical) .intro {display:none}
+  .fret-map-mode:has(.fret-map-vertical) {padding-top:14px}
 }

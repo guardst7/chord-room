@@ -161,12 +161,13 @@
           <option value="12">12 to 24</option>
          </select>
         </label>
+        <button id="fret-map-rotate" class="secondary fret-map-rotate" type="button" aria-pressed="false" aria-controls="fret-map-board">Rotate fretboard</button>
        </div>
       </div>
       <div id="fret-map-scroll" class="fret-map-scroll">
        <table id="fret-map-board" class="fret-map-board" aria-label="Guitar fretboard, string 1 at the top"></table>
       </div>
-      <p class="fret-map-keyboard muted">On narrow screens, scroll sideways. On a keyboard, use the arrow keys to move between notes.</p>
+      <p id="fret-map-layout-help" class="fret-map-keyboard muted">Use the arrow keys to move between notes.</p>
       <div class="fret-map-footer">
        <p id="fret-map-readout" class="fret-map-readout" role="status">Choose a fret or an open string.</p>
        <div id="fret-map-chord-controls" class="fret-map-chord-controls hidden">

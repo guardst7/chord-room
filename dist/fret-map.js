@@ -14,13 +14,17 @@ function element(tag,className='',text=''){
 export function createFretMap(){
  const get=id=>document.getElementById('fret-map-'+id);
  const board=get('board'), scroller=get('scroll'), mode=get('mode'), range=get('range');
+ const rotate=get('rotate'), layoutHelp=get('layout-help');
+ const phonePortrait=window.matchMedia('(max-width: 600px) and (orientation: portrait)');
  const help=get('help'), readout=get('readout'), error=get('error');
  const chordControls=get('chord-controls'), play=get('play'), clear=get('clear');
  const selection=new Map(), voices=new Map(), buffers=new Map(), pendingTouches=new Map();
  let tuning=[], flats=false, buttons=new Map(), focusable=null;
  let audio=null, playbackGeneration=0;
+ let vertical=phonePortrait.matches;
 
  const buttonKey=(string,fret)=>string+':'+fret;
+ const position=button=>({string:Number(button.dataset.string),fret:Number(button.dataset.fret)});
  const pitchAt=(string,fret)=>tuning[tuning.length-string]+fret;
  const pitchLabel=(string,fret)=>noteName(pitchAt(string,fret),flats,true);
  const buildingChord=()=>mode.value==='chord';
@@ -71,68 +75,108 @@ export function createFretMap(){
    : 'Choose a fret or an open string.';
  }
 
+ function stringHeading(string,scope){
+  const label=element('th','fret-map-string-label');
+  label.scope=scope;
+  label.append(element('span','fret-map-string-number',String(string)),element('strong','',pitchLabel(string,0)));
+  return label;
+ }
+
+ function fretHeading(fret,scope){
+  const heading=element('th',fret===0?'fret-map-fret-label fret-map-open':'fret-map-fret-label',fret===0?'Open':String(fret));
+  heading.scope=scope;
+  return heading;
+ }
+
+ function createCell(string,fret){
+  const cell=element('td','fret-map-fret');
+  cell.style.setProperty('--string-thickness',1+string*.38+'px');
+  if(string>=4)cell.classList.add('wound');
+  if(fret===0)cell.classList.add('fret-map-open');
+  if((string===3&&INLAYS.has(fret))||((string===2||string===4)&&(fret===12||fret===24))){
+   cell.classList.add('fret-map-inlay');
+  }
+  const button=element('button','fret-map-note');
+  const pitch=pitchAt(string,fret);
+  button.type='button';
+  button.tabIndex=-1;
+  button.dataset.string=String(string);
+  button.dataset.fret=String(fret);
+  button.setAttribute('aria-label',`${pitchLabel(string,fret)}, string ${string}, ${fret===0?'open':'fret '+fret}`);
+  button.append(element('strong','',noteName(pitch,flats)),element('small','',String(Math.floor(pitch/12)-1)));
+  if(voices.get(string)?.fret===fret)button.classList.add('sounding');
+  buttons.set(buttonKey(string,fret),button);
+  cell.append(button);
+  return cell;
+ }
+
  function renderBoard(){
+  if(!tuning.length)return;
   pendingTouches.clear();
+  const previous=focusable?position(focusable):null;
+  const hadFocus=Boolean(focusable&&document.activeElement===focusable);
   const first=Number(range.value);
   const frets=Array.from({length:13},(_,index)=>first+index);
-  const columns=element('colgroup');
-  const widths=[64,...frets.map((fret,index)=>fret===0?56:Math.max(44,Math.round(74*2**(-index/12))))];
-  const width=widths.reduce((total,value)=>total+value,0);
-  board.style.minWidth=width+'px';
-  for(const value of widths){
-   const column=element('col');
-   column.style.width=value/width*100+'%';
-   columns.append(column);
-  }
-
-  const headings=element('tr');
-  const stringHeading=element('th','fret-map-string-label','String');
-  stringHeading.scope='col';
-  headings.append(stringHeading);
-  for(const fret of frets){
-   const heading=element('th',fret===0?'fret-map-open':'',fret===0?'Open':String(fret));
-   heading.scope='col';
-   headings.append(heading);
-  }
-  const head=element('thead');
-  head.append(headings);
-
+  const strings=Array.from({length:tuning.length},(_,index)=>vertical?tuning.length-index:index+1);
+  const fretSize=(size,minimum,index)=>Math.max(minimum,Math.round(size*2**(-index/12)));
+  const columns=element('colgroup'), head=element('thead'), headings=element('tr');
   const body=element('tbody');
-  const nextButtons=new Map();
-  for(let string=1;string<=tuning.length;string++){
-   const row=element('tr',string>=4?'wound':'plain');
-   row.style.setProperty('--string-thickness',1+string*.38+'px');
-   const label=element('th','fret-map-string-label');
-   label.scope='row';
-   label.append(element('span','fret-map-string-number',String(string)),element('strong','',pitchLabel(string,0)));
-   row.append(label);
-
-   for(const fret of frets){
-    const cell=element('td','fret-map-fret');
-    if(fret===0)cell.classList.add('fret-map-open');
-    if((string===3&&INLAYS.has(fret))||((string===2||string===4)&&(fret===12||fret===24))){
-     cell.classList.add('fret-map-inlay');
-    }
-    const button=element('button','fret-map-note');
-    const pitch=pitchAt(string,fret);
-    button.type='button';
-    button.tabIndex=-1;
-    button.dataset.string=String(string);
-    button.dataset.fret=String(fret);
-    button.setAttribute('aria-label',`${pitchLabel(string,fret)}, string ${string}, ${fret===0?'open':'fret '+fret}`);
-    button.append(element('strong','',noteName(pitch,flats)),element('small','',String(Math.floor(pitch/12)-1)));
-    if(voices.get(string)?.fret===fret)button.classList.add('sounding');
-    nextButtons.set(buttonKey(string,fret),button);
-    cell.append(button);
-    row.append(cell);
+  const corner=element('th','fret-map-corner',vertical?'Fret':'String');
+  corner.scope='col';
+  headings.append(corner);
+  buttons=new Map();
+  if(vertical){
+   board.style.minWidth='0';
+   for(let index=0;index<=strings.length;index++){
+    const column=element('col');
+    if(index===0)column.style.width='39px';
+    columns.append(column);
    }
-   body.append(row);
+   headings.append(...strings.map(string=>stringHeading(string,'col')));
+   for(const [index,fret] of frets.entries()){
+    const row=element('tr',fret===0?'fret-map-nut-row':'');
+    row.style.setProperty('--fret-height',fretSize(62,44,index)+'px');
+    row.append(fretHeading(fret,'row'),...strings.map(string=>createCell(string,fret)));
+    body.append(row);
+   }
+  }else{
+   const widths=[64,...frets.map((fret,index)=>fret===0?56:fretSize(74,44,index))];
+   const width=widths.reduce((total,value)=>total+value,0);
+   board.style.minWidth=width+'px';
+   for(const value of widths){
+    const column=element('col');
+    column.style.width=value/width*100+'%';
+    columns.append(column);
+   }
+   headings.append(...frets.map(fret=>fretHeading(fret,'col')));
+   for(const string of strings){
+    const row=element('tr');
+    row.append(stringHeading(string,'row'),...frets.map(fret=>createCell(string,fret)));
+    body.append(row);
+   }
   }
-  buttons=nextButtons;
-  focusable=buttons.get(buttonKey(1,first));
+  head.append(headings);
+  board.classList.toggle('fret-map-vertical',vertical);
+  board.setAttribute('aria-label',vertical?'Guitar fretboard, string 6 on the left and frets running down':'Guitar fretboard, string 1 at the top');
+  rotate.setAttribute('aria-pressed',String(vertical));
+  layoutHelp.textContent=vertical
+   ? 'String 6 on the left. Frets run down the screen. Use the arrow keys to move between notes.'
+   : 'String 1 at the top. Scroll sideways on narrow screens. Use the arrow keys to move between notes.';
+  const previousKey=previous?buttonKey(previous.string,previous.fret):null;
+  focusable=buttons.get(previousKey)??buttons.get(buttonKey(strings[0],first));
   focusable.tabIndex=0;
   board.replaceChildren(columns,head,body);
   updateControls();
+  if(hadFocus)focusable.focus();
+ }
+
+ function setOrientation(next){
+  if(vertical===next)return;
+  vertical=next;
+  const message=readout.textContent;
+  scroller.scrollLeft=0;
+  renderBoard();
+  if(!buildingChord())readout.textContent=message;
  }
 
  function setTuning(next, preferFlats){
@@ -202,7 +246,6 @@ export function createFretMap(){
  }
 
  const noteButton=target=>target.closest('button[data-string][data-fret]');
- const position=button=>({string:Number(button.dataset.string),fret:Number(button.dataset.fret)});
  function pluck(button){
   const {string,fret}=position(button);
   readout.textContent=`${pitchLabel(string,fret)} · String ${string} · ${fret===0?'Open':'Fret '+fret}`;
@@ -254,19 +297,25 @@ export function createFretMap(){
   const button=noteButton(event.target);
   if(!button)return;
   const {string,fret}=position(button), first=Number(range.value), last=first+12;
-  const destination={
+  const horizontal={
    ArrowUp:[Math.max(1,string-1),fret],
    ArrowDown:[Math.min(tuning.length,string+1),fret],
    ArrowLeft:[string,Math.max(first,fret-1)],
-   ArrowRight:[string,Math.min(last,fret+1)],
-   Home:[string,first],
-   End:[string,last]
-  }[event.key];
-  if(!destination)return;
+   ArrowRight:[string,Math.min(last,fret+1)]
+  };
+  const navigation=vertical?{
+   ArrowUp:horizontal.ArrowLeft,ArrowDown:horizontal.ArrowRight,
+   ArrowLeft:horizontal.ArrowDown,ArrowRight:horizontal.ArrowUp
+  }:horizontal;
+  navigation.Home=[string,first];
+  navigation.End=[string,last];
+  if(!Object.hasOwn(navigation,event.key))return;
   event.preventDefault();
-  buttons.get(buttonKey(...destination)).focus();
+  buttons.get(buttonKey(...navigation[event.key])).focus();
  });
 
+ rotate.onclick=()=>setOrientation(!vertical);
+ phonePortrait.addEventListener('change',event=>setOrientation(event.matches));
  mode.onchange=()=>{stop();showError('');updateControls();};
  range.onchange=()=>{renderBoard();scroller.scrollLeft=0;};
  play.onclick=()=>{if(selection.size>=2)sound(chordPositions());};
