@@ -12,7 +12,7 @@ $('install').onclick=async()=>{
  if(outcome==='accepted')$('install').classList.add('hidden');
 };
 const tuningDefault=[40,45,50,55,59,64];
-let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null;
+let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null,previewContext=null,previewSource=null,selectedLibraryChord=null,previewGeneration=0;
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
 let levels=Array(75).fill(0),lastLevel=0,diagramKey='',history=[];
 try{const saved=JSON.parse(localStorage.getItem('chordroom.history.v1')||'[]');if(Array.isArray(saved))history=saved.filter(h=>h&&typeof h.name==='string'&&h.name.length<60&&Number.isFinite(h.at)&&Array.isArray(h.notes)).slice(0,100);}catch{}
@@ -164,19 +164,44 @@ function drawDiagram(chord){
 function library(){
  const root=Number($('library-root').value),[suffix,quality,intervals]=QUALITIES[Number($('library-quality').value)];
  const chord={root,suffix,quality,pcs:intervals.map(i=>(i+root)%12)};
+ selectedLibraryChord=chord;stopChordPreview();$('library-audio-status').textContent='';
  $('library-name').textContent=chordName(chord,flats);$('library-notes').textContent=chord.pcs.map(p=>noteName(p,flats)).join(' · ');drawDiagram(chord);
  $('notes').replaceChildren(...chord.pcs.map(p=>make('span','note-pill',noteName(p,flats))));$('note-count').textContent=`${chord.pcs.length} template tones`;
  for(let i=0;i<12;i++)$('chroma').children[i].firstChild.firstChild.style.height=chord.pcs.includes(i)?'100%':'0';
  $('alternatives').replaceChildren(make('p','empty-copy','Return to the live listener for audio-based alternatives.'));
 }
+function stopChordPreview(){
+ previewGeneration++;
+ if(previewSource){const playing=previewSource;previewSource=null;playing.onended=null;try{playing.stop();}catch{}playing.disconnect();}
+ if(previewContext){const audio=previewContext;previewContext=null;audio.close().catch(()=>{});}
+ const button=$('library-play');if(button){button.textContent='Play chord';button.setAttribute('aria-pressed','false');}
+}
+async function playChordPreview(){
+ if(previewSource){stopChordPreview();return;}
+ const chord=selectedLibraryChord,voicing=chord&&guitarVoicing(chord,tuning);
+ const bass=40+((chord.bass??chord.root)-4+12)%12;
+ const pitches=voicing?voicing.frets.flatMap((fret,string)=>fret<0?[]:[tuning[string]+fret]):chord.pcs.map(pc=>(pc-(chord.bass??chord.root)+12)%12).sort((a,b)=>a-b).map((interval,index)=>bass+interval+(index>=4?12:0));
+ if(!pitches.length)return;
+ const token=++previewGeneration,button=$('library-play');button.disabled=true;$('library-audio-status').textContent='';
+ try{
+  const audio=new AudioContext();previewContext=audio;await audio.resume();
+  if(token!==previewGeneration){await audio.close().catch(()=>{});return;}
+  const samples=synthesize(pitches,{rate:audio.sampleRate,duration:2.8}),buffer=audio.createBuffer(1,samples.length,audio.sampleRate);buffer.copyToChannel(samples,0);
+  const playback=audio.createBufferSource(),gain=audio.createGain();playback.buffer=buffer;gain.gain.value=.75;playback.connect(gain).connect(audio.destination);previewSource=playback;
+  playback.onended=()=>{if(previewSource===playback)stopChordPreview();};
+  button.textContent='Stop preview';button.setAttribute('aria-pressed','true');playback.start();
+ }catch(error){stopChordPreview();$('library-audio-status').textContent='Preview could not start. Check your audio output and try again.';}
+ finally{button.disabled=false;}
+}
 function setTab(next){
- tab=next;const isListen=next==='listen';if(!isListen&&(mode!=='off'||starting))stop('Microphone off while exploring the library.');$('listen-view').classList.toggle('hidden',!isListen);$('library-view').classList.toggle('hidden',isListen);
+ tab=next;const isListen=next==='listen';if(isListen)stopChordPreview();if(!isListen&&(mode!=='off'||starting))stop('Microphone off while exploring the library.');$('listen-view').classList.toggle('hidden',!isListen);$('library-view').classList.toggle('hidden',isListen);
  for(const id of ['listen','library']){$(id+'-tab').setAttribute('aria-selected',id===next?'true':'false');$(id+'-tab').classList.toggle('active',id===next);$(id+'-tab').tabIndex=id===next?0:-1;}
  if(isListen){resetReading('Start listening, then play a chord into your microphone.');pending='';streak=0;}else library();
 }
 $('listen-tab').onclick=()=>setTab('listen');$('library-tab').onclick=()=>setTab('library');
 for(const id of ['listen-tab','library-tab'])$(id).onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setTab(tab==='listen'?'library':'listen');$(tab+'-tab').focus();}};
 $('library-root').onchange=library;$('library-quality').onchange=library;
+$('library-play').onclick=playChordPreview;
 $('start').onclick=startMic;$('demo').onclick=demo;
 $('response').onchange=()=>{pending='';streak=0;};
 $('spelling').onchange=()=>{
@@ -198,6 +223,6 @@ $('export').onclick=()=>{
  const blob=new Blob([JSON.stringify({app:'Chordroom',exportedAt:new Date().toISOString(),chords:history},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=make('a');link.href=url;link.download='chordroom-session.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('about').onclick=()=>$('about-dialog').showModal();$('close-about').onclick=()=>$('about-dialog').close();
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&(mode!=='off'||starting))stop('Listening stopped while the tab was hidden. Start again when you’re ready.');});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(mode!=='off'||starting)stop('Listening stopped while the tab was hidden. Start again when you’re ready.');if(previewSource)stopChordPreview();}});
 window.addEventListener('pagehide',()=>{generation++;for(const t of stream?.getTracks()||[])t.stop();context?.close().catch(()=>{});});
 renderHistory();drawDiagram(null);showMode();
