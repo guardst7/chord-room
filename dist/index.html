@@ -4,10 +4,11 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'">
  <meta name="theme-color" content="#101a18"><meta name="description" content="Hear your guitar chords. Private, on-device chord detection, notes, voicings, and practice history.">
- <title>Chordroom · Hear what you play</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
+ <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+ <title>Chordroom · Hear what you play</title><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="./icons/icon-192.png"><link rel="stylesheet" href="./style.css">
 </head>
 <body>
- <header class="topbar"><a class="brand" href="./" aria-label="Chordroom home"><span class="brandmark">♮</span> chordroom<span class="brand-dot">.</span></a><span class="privacy"><span class="tiny-lock">▣</span> Audio stays on your device</span></header>
+ <header class="topbar"><a class="brand" href="./" aria-label="Chordroom home"><span class="brandmark">♮</span> chordroom<span class="brand-dot">.</span></a><div class="topbar-actions"><span class="privacy"><span class="tiny-lock">▣</span> Audio stays on your device</span><button id="install" class="install-button hidden" type="button">Install app</button></div></header>
  <main>
   <section class="intro"><div><p class="eyebrow">YOUR GUITAR, TRANSLATED</p><h1>Hear what you play.</h1><p class="subhead">Strum a chord. Find its name. Follow your sound.</p></div><div class="intro-aside">A little clarity for<br>your next session.<span>EST. 2026 / PLAY BY EAR</span></div></section>
   <div class="workspace">

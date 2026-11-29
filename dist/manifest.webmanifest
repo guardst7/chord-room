@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Chordroom · Hear what you play",
+  "short_name": "Chordroom",
+  "description": "Identify guitar chords with private, on-device audio analysis.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101a18",
+  "theme_color": "#101a18",
+  "categories": ["music", "education", "utilities"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

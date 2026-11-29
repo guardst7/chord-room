@@ -1,5 +1,16 @@
 import {SHARP,FLAT,QUALITIES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize} from './engine.js';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js',{type:'module'});
+let installPrompt=null;
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./'}).catch(error=>console.error('Offline setup could not start:',error)));
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;$('install').classList.remove('hidden');});
+window.addEventListener('appinstalled',()=>{installPrompt=null;$('install').classList.add('hidden');});
+$('install').onclick=async()=>{
+ if(!installPrompt)return;
+ installPrompt.prompt();
+ const {outcome}=await installPrompt.userChoice;
+ installPrompt=null;
+ if(outcome==='accepted')$('install').classList.add('hidden');
+};
 const tuningDefault=[40,45,50,55,59,64];
 let tuning=[...tuningDefault],flats=false,mode='off',context=null,stream=null,source=null,capture=null,silent=null;
 let busy=false,generation=0,active=null,pending='',streak=0,lastGood=0,lastSeenName='',lastSeenAt=0,demoTimer=null,tab='listen',starting=false;
