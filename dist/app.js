@@ -1,4 +1,4 @@
-import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
+import {SHARP,FLAT,QUALITIES,SCALES,TEMPLATES,chordName,noteName,guitarVoicing,synthesize,frequency,KEY_FRAME_STRIDE,KEY_FILE_SAMPLE_RATE,chordsInKey,scaleHarmony,scaleKeySignature,keyName as formatKeyName} from './engine.js?v=CHORDROOM_RELEASE';
 const $=id=>document.getElementById(id),worker=new Worker('./worker.js?v=CHORDROOM_RELEASE',{type:'module'});
 let installPrompt=null;
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{scope:'./',updateViaCache:'none'}).catch(error=>console.error('Offline setup could not start:',error)));
@@ -754,11 +754,72 @@ function renderScaleBoard(scale){
   }
  }
 }
+// Positions count line and space steps from the bottom staff line.
+const SIGNATURE_STEPS={
+ '♯':[8,5,9,6,3,7,4],
+ '♭':[4,7,3,6,2,5,1]
+};
+const ACCIDENTAL_PATHS={
+ '♯':'M-2 -10v19m5 -21v19M-5 -2l11 -3m-11 9l11 -3',
+ '♭':'M-3 -13V6c4 -1 8 -5 7 -8s-4 -3 -7 0'
+};
+
+function drawSignatureStaff(clef, marks){
+ const ns='http://www.w3.org/2000/svg';
+ const svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 192 100');
+ svg.setAttribute('aria-hidden','true');
+ const add=(tag,attributes)=>{
+  const item=document.createElementNS(ns,tag);
+  for(const [name,value] of Object.entries(attributes))item.setAttribute(name,value);
+  svg.append(item);
+ };
+ add('path',{d:'M6 32H186 M6 42H186 M6 52H186 M6 62H186 M6 72H186',class:'signature-lines'});
+ if(clef==='Treble'){
+  add('path',{
+   d:'M25 86c4 7 13 5 14-2 1-6-13-49-13-60 0-6 2-11 6-15 4 6 6 12 4 20-2 9-9 16-16 24-8 9-9 19-2 25 7 6 20 3 24-5 5-10-4-21-14-18-7 2-10 10-4 15',
+   class:'signature-clef'
+  });
+ }else{
+  add('path',{d:'M11 65c13-6 27-15 27-27 0-9-8-14-16-11-6 2-9 8-7 14 2 6 10 5 12 0 1-4-3-7-7-5',class:'signature-clef'});
+  for(const y of [37,47])add('circle',{cx:46,cy:y,r:2,class:'signature-dot'});
+ }
+ marks.forEach((mark,index)=>{
+  const symbol=mark.at(-1);
+  const staffStep=SIGNATURE_STEPS[symbol][index]-(clef==='Bass'?2:0);
+  add('path',{
+   d:ACCIDENTAL_PATHS[symbol],
+   transform:`translate(${59+17*index} ${72-5*staffStep})`,
+   class:'signature-mark'
+  });
+ });
+ const figure=make('figure','signature-staff');
+ figure.append(svg,make('figcaption','',clef+' clef'));
+ return figure;
+}
+
+function renderScaleSignature(signature){
+ const summary=$('scale-signature-summary');
+ const staves=$('scale-signature-staves');
+ const extra=$('scale-signature-extra');
+ extra.classList.toggle('hidden',!signature?.extra.length);
+ extra.textContent=signature?.extra.length?'Scale accidentals: '+signature.extra.join(', ')+'.':'';
+ if(!signature){
+  summary.textContent='This scale has no single standard key signature.';
+  staves.replaceChildren();
+  return;
+ }
+ const {basis,marks}=signature;
+ summary.textContent=basis+' · '+(marks.length?marks.join(', '):'No sharps or flats');
+ staves.replaceChildren(...['Treble','Bass'].map(clef=>drawSignatureStaff(clef,marks)));
+}
+
 function renderScale(){
  stopScalePreview();
  const root=Number($('scale-root').value),definition=SCALES.find(scale=>scale.id===$('scale-kind').value)||SCALES[0];
  const harmony=scaleHarmony(root,definition,flats);
- const notes=harmony?.notes??definition.intervals.map(interval=>noteName(root+interval,flats));
+ const signature=scaleKeySignature(root,definition,flats);
+ const notes=harmony?.notes??signature?.scaleNotes??definition.intervals.map(interval=>noteName(root+interval,flats));
  selectedScale={...definition,root,notes};
  const rootName=notes[0];
  for(let pitch=0;pitch<12;pitch++)$('scale-root').options[pitch].text=pitch===root?rootName:noteName(pitch,flats);
@@ -768,6 +829,7 @@ function renderScale(){
  }));
  const steps=definition.intervals.map((interval,index)=>(definition.intervals[index+1]??12)-interval),stepNames={1:'H',2:'W',3:'m3',4:'M3',5:'P4',6:'TT'};
  $('scale-steps').textContent=`Step pattern: ${steps.map(step=>stepNames[step]||`${step} semitones`).join(' · ')} · H = half step, W = whole step.`;
+ renderScaleSignature(signature);
  renderScaleBoard(selectedScale);
  if(harmony?.parentMajor){
   $('scale-mode-guide').textContent=`${definition.name.split(' · ')[0]} is mode ${definition.mode} of ${harmony.parentMajor}. It uses the same notes as ${harmony.parentMajor}, starting on ${rootName}. ${definition.description}`;

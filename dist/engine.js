@@ -92,18 +92,50 @@ export function chordsInKey(key, flats=false) {
  return buildTriads(pitches,spellScale(pitches,tonicLetter));
 }
 
+function parentMajorKey(root, mode) {
+ return {root:(root-KEY_SCALES.major[mode-1]+12)%12,mode:'major'};
+}
+
 export function scaleHarmony(root, scale, flats=false) {
  if(scale.intervals.length!==7)return null;
 
  // The major scale modes use the letter spellings of their parent key.
  const parentMajor=scale.mode
-  ? keyName({root:(root-KEY_SCALES.major[scale.mode-1]+12)%12,mode:'major'},flats)
+  ? keyName(parentMajorKey(root,scale.mode),flats)
   : null;
  const key=parentMajor??keyName({root,mode:'minor'},flats);
  const tonicLetter=(NATURAL_LETTERS.indexOf(key[0])+(scale.mode??1)-1)%7;
  const pitches=scale.intervals.map(interval=>(root+interval)%12);
  const notes=spellScale(pitches,tonicLetter);
  return {chords:buildTriads(pitches,notes),notes,parentMajor};
+}
+
+export function scaleKeySignature(root, scale, flats=false) {
+ const minorVariant=scale.id==='harmonic-minor'||scale.id==='melodic-minor';
+ const pentatonic=scale.id==='major-pentatonic'||scale.id==='minor-pentatonic';
+ if(!scale.mode&&!minorVariant&&!pentatonic)return null;
+
+ const key=scale.mode?parentMajorKey(root,scale.mode):{
+  root,mode:scale.id==='major-pentatonic'?'major':'minor'
+ };
+ const name=keyName(key,flats);
+ const tonicLetter=NATURAL_LETTERS.indexOf(name[0]);
+ const pitches=KEY_SCALES[key.mode].map(interval=>(key.root+interval)%12);
+ const signatureNotes=spellScale(pitches,tonicLetter);
+ const sharps=signatureNotes.some(note=>note.endsWith('♯'));
+ const symbol=sharps?'♯':'♭';
+ const order=sharps?'FCGDAEB':'BEADGCF';
+ const marks=Array.from(order,letter=>letter+symbol).filter(note=>signatureNotes.includes(note));
+ const basis=scale.mode===6?signatureNotes[5]+' minor':name;
+ let scaleNotes=null, extra=[];
+ if(pentatonic){
+  scaleNotes=scale.intervals.map(interval=>signatureNotes[pitches.indexOf((root+interval)%12)]);
+ }
+ if(minorVariant){
+  const notes=spellScale(scale.intervals.map(interval=>(root+interval)%12),tonicLetter);
+  extra=notes.filter((note,index)=>note!==signatureNotes[index]).map(note=>note.length===1?note+'♮':note);
+ }
+ return {basis,marks,scaleNotes,extra};
 }
 
 function interpolatePeriod(lag, left, center, right) {

@@ -23,6 +23,24 @@ label,select,input:not([type]),.tab,.text-button{font-size:.875rem}.tip-card p,.
 }
 .scale-note.is-playing small {color:var(--bg)}
 
+.scale-signature {padding-top:18px;margin:18px 0 24px;border-top:1px solid var(--line)}
+.scale-signature h3 {font-size:1.05rem}
+.scale-signature p {margin:6px 0 0;font-size:.875rem}
+.signature-staves {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
+  gap:10px;
+}
+.signature-staves:not(:empty) {margin-top:10px}
+.signature-staff {margin:0;padding:4px 10px 9px;border:1px solid var(--line);border-radius:8px;background:#14201b}
+.signature-staff svg {display:block;width:100%;max-width:245px;margin:auto}
+.signature-staff figcaption {color:var(--muted);font-size:.875rem;text-align:center}
+.signature-lines {fill:none;stroke:#627568;stroke-width:.9}
+.signature-clef,.signature-mark {fill:none;stroke:var(--ink);stroke-linecap:round;stroke-linejoin:round}
+.signature-clef {stroke-width:2.8}
+.signature-mark {stroke-width:1.8}
+.signature-dot {fill:var(--ink)}
+
 :is(.key-mode,.tuner-mode) :is(.notes-panel,.history-panel,.voicing-panel,.tip-card) {display:none}
 .key-mode .settings-panel label:has(#tuning),
 .key-mode #custom-tuning-row,
