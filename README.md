@@ -2,6 +2,8 @@
 
 Chordroom is a free guitar practice app for phones, tablets, and computers. Use it to identify a chord, find the key of a song, tune your guitar, or explore what to play next. Audio analysis runs on your device. [Open Chordroom](https://guardst7.github.io/chord-room/)
 
+Chord Room is free to download, install and use for noncommercial purposes. The source code is publicly available, but modification, redistribution and commercial exploitation are not authorized under the PolyForm Strict License 1.0.0. See [LICENSE](LICENSE) for the full license terms.
+
 ## Start practicing
 
 Open the live app and choose a tool. For microphone input, allow access when your browser asks, then play close to the mic and let the chord or note ring. For a song playing in another tab, choose **Device audio** in Key finder and enable audio in the browser’s sharing picker. Desktop Chrome and Edge are good starting points for tab audio. For a song you have saved, choose **Audio file** and then **Analyze whole song**.
